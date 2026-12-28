@@ -124,6 +124,15 @@
                     </div>
                     <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300 border border-blue-400/25">LIVE</span>
                 </button>
+
+                <!-- Tab 7: Commodities & Real Assets -->
+                <button id="nav-commodities" onclick="switchTab('commodities')" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent transition-all">
+                    <div class="flex items-center gap-3">
+                        <span id="dot-commodities" class="w-2 h-2 rounded-full bg-slate-500 transition-all"></span>
+                        <span>원자재 · 실물자산 (Commodities)</span>
+                    </div>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300 border border-blue-400/25">LIVE</span>
+                </button>
             </nav>
         </div>
 
@@ -196,6 +205,9 @@
                     </button>
                     <button id="mobile-tab-valuation" onclick="switchTab('valuation')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-navy-800 text-slate-400 border border-blue-400/15 shrink-0">
                         주식 밸류에이션
+                    </button>
+                    <button id="mobile-tab-commodities" onclick="switchTab('commodities')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-navy-800 text-slate-400 border border-blue-400/15 shrink-0">
+                        원자재 · 실물자산
                     </button>
                 </div>
             </div>
@@ -2020,6 +2032,342 @@
                                 </tr>
                             </thead>
                             <tbody id="valTableBody" class="divide-y divide-blue-400/10 text-xs sm:text-sm tabular-nums"></tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- SECTION 7: COMMODITIES & REAL ASSETS                      -->
+            <!-- ========================================================= -->
+            <div id="section-commodities" class="max-w-7xl mx-auto space-y-6 hidden">
+
+                <!-- 0. Empty / Waiting Data Fallback Banner -->
+                <div id="comEmptyBanner" class="rounded-2xl px-5 py-4 bg-blue-500/10 border border-blue-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <span class="mt-1 w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 animate-pulse"></span>
+                        <div>
+                            <p class="text-xs sm:text-sm font-semibold text-sky-200">원자재 데이터 대기 중 — GitHub Actions 실행 후 자동 채워집니다</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">
+                                World Bank Pink Sheet(금·은·백금·구리·원유), Yahoo 선물 공백 보완, FRED(IMF 지수·광의 달러지수) 데이터가 <code class="text-sky-300">./data.json</code>에 반영되면 자동으로 표시됩니다.
+                            </p>
+                        </div>
+                    </div>
+                    <button onclick="loadLiveData(true)" class="self-start sm:self-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 border border-blue-400/30 text-sky-300 hover:bg-blue-500/20 transition-colors shrink-0">
+                        데이터 다시 확인
+                    </button>
+                </div>
+
+                <!-- 1. Commodities Comprehensive Diagnosis Banner -->
+                <section class="macro-card rounded-2xl p-5 sm:p-6">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                        <div class="space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2.5">
+                                <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">MacroPulse 원자재 · 실물자산 종합 진단</span>
+                                <span id="ai-badge-commodities" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/25">
+                                    <span id="ai-badge-dot-commodities" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                                    <span id="ai-badge-text-commodities">자동 진단 대기</span>
+                                </span>
+                                <span id="ai-meta-commodities" class="hidden text-[11px] font-medium px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-300/90 border border-sky-400/20 tabular-nums"></span>
+                            </div>
+                            <h2 id="ai-title-commodities" class="text-base sm:text-lg font-bold text-slate-100">
+                                금·은·구리·원유 핵심 비율 및 IMF 섹터 지수 기반 실물 인플레 · 경기 사이클 진단
+                            </h2>
+                            <p id="ai-summary-commodities" class="text-xs text-slate-400 leading-relaxed">
+                                금·은 비율, 구리/금 vs 10년물 국채금리, 금 vs 10Y TIPS 실질금리, 금/원유 및 S&amp;P 500/금 비율을 통해 실물자산 수급과 인플레이션·안전선호 신호를 입체적으로 추적합니다. GitHub Actions에서 최신 <code class="text-sky-300">data.json</code>과 AI 브리핑이 생성되면 자동 갱신됩니다.
+                            </p>
+                        </div>
+
+                        <div class="lg:w-72 shrink-0 p-4 rounded-xl bg-navy-950/70 border border-amber-400/20">
+                            <div class="flex items-end justify-between mb-2">
+                                <span id="ai-score-label-commodities" class="text-xs font-medium text-slate-400">실물 인플레·안전선호 경계</span>
+                                <span id="ai-score-commodities" class="text-2xl font-bold text-amber-300 tabular-nums">— <span class="text-xs font-normal text-slate-500">/ 100</span></span>
+                            </div>
+                            <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                                <div id="ai-gauge-commodities" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-500" style="width: 0%;"></div>
+                            </div>
+                            <div class="flex justify-between text-[10px] text-slate-500 mt-1.5 tabular-nums">
+                                <span>안정 (0)</span>
+                                <span>중립 (50)</span>
+                                <span>경계 높음 (80+)</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2. Commodities 6 Core KPI Cards -->
+                <section aria-label="핵심 원자재 지표" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <!-- KPI 1: Gold & Silver Price -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">금 · 은 가격 (USD/oz)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-amber-300 border border-amber-400/20">GOLD · SILVER (GC=F · SI=F)</span>
+                            </div>
+                            <span id="kpi-com-goldsilver-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-com-goldsilver" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-com-goldsilver-sub" class="text-xs text-slate-400 tabular-nums">
+                            GitHub Actions 실행 후 금·은 가격 및 1년 변동률이 표시됩니다.
+                        </p>
+                    </div>
+
+                    <!-- KPI 2: Gold / Silver Ratio -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">금 · 은 비율 (Gold / Silver)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-sky-300 border border-blue-400/20">GOLD ÷ SILVER</span>
+                            </div>
+                            <span id="kpi-com-gsr-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-com-gsr" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-xl font-semibold text-slate-500 ml-1">배</span>
+                        </div>
+                        <p id="kpi-com-gsr-sub" class="text-xs text-slate-400 tabular-nums">
+                            장기 평균 50~70 구간 대비 위치 표시
+                        </p>
+                    </div>
+
+                    <!-- KPI 3: Copper / Gold Ratio -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-2 mb-3">
+                                <div>
+                                    <p class="text-xs font-medium text-slate-400">구리 / 금 비율 (USD/lb ÷ USD/oz)</p>
+                                    <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-amber-300 border border-amber-400/20">COPPER_LB ÷ GOLD_OZ</span>
+                                </div>
+                                <span id="kpi-com-cgr-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                            </div>
+                            <div id="kpi-com-cgr" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2 font-mono">
+                                —
+                            </div>
+                            <p id="kpi-com-cgr-sub" class="text-xs text-slate-400 tabular-nums">
+                                USD/lb ÷ USD/oz 비율 자동 산출 대기 중
+                            </p>
+                        </div>
+                        <p class="mt-2.5 pt-2 border-t border-blue-400/10 text-[10px] text-slate-500 leading-snug">
+                            10Y 국채금리 선행 참고 · oz 기준 환산 시 ÷16
+                        </p>
+                    </div>
+
+                    <!-- KPI 4: Gold / Oil Ratio -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">금 / 원유 비율 (배럴)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-rose-300 border border-rose-400/20">GOLD ÷ WTI (WTI&gt;$5)</span>
+                            </div>
+                            <span id="kpi-com-gor-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-com-gor" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-lg font-semibold text-slate-500 ml-1">배럴</span>
+                        </div>
+                        <p id="kpi-com-gor-sub" class="text-xs text-slate-400 tabular-nums">
+                            40선 하회 에너지 인플레 / 급등 시 침체 경계
+                        </p>
+                    </div>
+
+                    <!-- KPI 5: WTI / Brent & Spread -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">WTI / 브렌트유 &amp; 스프레드 (USD/bbl)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-emerald-300 border border-emerald-400/20">DCOILWTICO · DCOILBRENTEU</span>
+                            </div>
+                            <span id="kpi-com-oil-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-com-oil" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-com-oil-sub" class="text-xs text-slate-400 tabular-nums">
+                            WTI · 브렌트유 및 Brent-WTI 격차 표시
+                        </p>
+                    </div>
+
+                    <!-- KPI 6: S&P 500 / Gold Ratio -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">S&amp;P 500 / 금 비율 (oz)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-indigo-300 border border-indigo-400/20">CBOE SPX ÷ GOLD</span>
+                            </div>
+                            <span id="kpi-com-spxgold-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-com-spxgold" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-xl font-semibold text-slate-500 ml-1">oz</span>
+                        </div>
+                        <p id="kpi-com-spxgold-sub" class="text-xs text-slate-400 tabular-nums">
+                            달러 착시를 걷어낸 S&amp;P 500의 금 환산 실질 가치
+                        </p>
+                    </div>
+                </section>
+
+                <!-- 3. Commodities Main Interactive Chart -->
+                <section class="macro-card rounded-2xl p-5 sm:p-6">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
+                        <div>
+                            <h2 id="comChartTitle" class="text-base sm:text-lg font-bold text-slate-100">금 · 은 비율 (Gold / Silver Ratio) 추이</h2>
+                            <p id="comChartSubtitle" class="text-xs text-slate-400 mt-0.5">금 1온스당 은 온스 비율 · 기준선 50 (산업/유동성 과열) &amp; 80 (경기 경계/은 저평가)</p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <div class="inline-flex flex-wrap p-1 rounded-xl bg-navy-950/90 border border-blue-400/15 gap-0.5">
+                                <button id="com-tab-gsr" onclick="switchComView('gsr')" class="com-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-blue-600 text-white shadow-sm">
+                                    금 · 은 비율
+                                </button>
+                                <button id="com-tab-cgr" onclick="switchComView('cgr')" class="com-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    구리/금 vs 10Y 금리
+                                </button>
+                                <button id="com-tab-goldreal" onclick="switchComView('goldreal')" class="com-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    금 vs 실질금리
+                                </button>
+                                <button id="com-tab-oilstock" onclick="switchComView('oilstock')" class="com-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    금/원유 · SPX/금
+                                </button>
+                            </div>
+
+                            <div class="inline-flex flex-wrap p-1 rounded-xl bg-navy-950/90 border border-blue-400/15 gap-0.5">
+                                <button id="com-range-1y" onclick="switchComTimeframe('1y')" class="com-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    1년
+                                </button>
+                                <button id="com-range-3y" onclick="switchComTimeframe('3y')" class="com-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    3년
+                                </button>
+                                <button id="com-range-6y" onclick="switchComTimeframe('6y')" class="com-range px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 transition-all">
+                                    2020~2026
+                                </button>
+                                <button id="com-range-all" onclick="switchComTimeframe('all')" class="com-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    역사 전체
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Real Yield Invert Axis Toggle (shown on View 3: goldreal) -->
+                    <div id="comInvertRealWrap" class="hidden flex items-center justify-end mb-3">
+                        <button id="comInvertRealBtn" onclick="toggleComRealYieldInvert()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/35 hover:bg-amber-500/30 transition-all">
+                            실질금리 역축 보기: ON
+                        </button>
+                    </div>
+
+                    <div class="relative w-full h-[330px] sm:h-[390px]">
+                        <canvas id="comMainChart"></canvas>
+                        <div id="comMainEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                            <p class="text-sm font-semibold text-slate-200">GitHub Actions 실행 후 자동 채워집니다</p>
+                            <p class="text-xs text-slate-400 mt-1">World Bank · Yahoo · FRED 원자재 시계열이 로드되면 인터랙티브 차트가 표시됩니다.</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 4. Bottom 2-Column Secondary Cards -->
+                <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- Left: IMF Commodity Sector Indices vs Broad USD Index -->
+                    <div class="lg:col-span-7 macro-card rounded-2xl p-5 sm:p-6 flex flex-col">
+                        <div class="flex items-center justify-between gap-2 mb-5">
+                            <div>
+                                <h2 class="text-base font-bold text-slate-100">IMF 원자재 섹터별 지수 vs 광의 달러 인덱스</h2>
+                                <p class="text-xs text-slate-400 mt-0.5">좌축: 전체·에너지·금속·식량 지수 (2016=100) · 우축: 광의 달러지수 (DTWEXBGS)</p>
+                            </div>
+                            <span class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-navy-950/80 border border-blue-400/15 text-slate-400 tabular-nums shrink-0">IMF · FRED</span>
+                        </div>
+                        <div class="relative flex-1 min-h-[340px] w-full">
+                            <canvas id="comSectorChart"></canvas>
+                            <div id="comSectorEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                                <p class="text-xs sm:text-sm font-medium text-slate-300">IMF 섹터 지수 · 달러지수 차트 대기 중</p>
+                                <p class="text-[11px] text-slate-500 mt-1">GitHub Actions 실행 후 자동 채워집니다.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Top Percentile Bar Chart + Bottom External Long-Term Chart Links -->
+                    <div class="lg:col-span-5 flex flex-col gap-6">
+                        <!-- Top: Historical Percentile Horizontal Bar Chart -->
+                        <div class="macro-card rounded-2xl p-5 sm:p-6 flex flex-col">
+                            <div class="flex items-center justify-between gap-2 mb-4">
+                                <div>
+                                    <h2 class="text-base font-bold text-slate-100">원자재 · 비율 역사적 백분위</h2>
+                                    <p class="text-xs text-slate-400 mt-0.5">현재 수치가 전체 역사에서 위치한 백분위 (0~100%)</p>
+                                </div>
+                                <span class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-navy-950/80 border border-blue-400/15 text-slate-400 shrink-0">Percentile</span>
+                            </div>
+                            <div class="relative h-[220px] w-full">
+                                <canvas id="comPercentileChart"></canvas>
+                                <div id="comPercentileEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                                    <p class="text-xs font-medium text-slate-300">역사 백분위 차트 대기 중</p>
+                                    <p class="text-[11px] text-slate-500 mt-1">GitHub Actions 실행 후 자동 채워집니다.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bottom: External Free Long-Term Commodity Chart Links -->
+                        <div class="macro-card rounded-2xl p-5 sm:p-6">
+                            <div class="flex items-center justify-between gap-2 mb-3.5">
+                                <div>
+                                    <h2 class="text-base font-bold text-slate-100">원자재 무료 장기 차트 바로가기</h2>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">초장기·일별 고빈도 보완 외부 리소스</p>
+                                </div>
+                                <span class="text-[11px] px-2.5 py-1 rounded-full bg-blue-500/15 text-sky-300 border border-blue-400/25 font-semibold shrink-0">외부 링크</span>
+                            </div>
+                            <div class="space-y-2">
+                                <a href="https://www.longtermtrends.com/gold-silver-ratio/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">LongtermTrends — 금·은 비율 (1693~)</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.longtermtrends.com/copper-gold-ratio/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">LongtermTrends — 구리/금 vs 10Y 금리</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.longtermtrends.com/gold-to-oil-ratio/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">LongtermTrends — 금/원유 비율</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.longtermtrends.com/gold-vs-real-yields/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">LongtermTrends — 금 vs 실질금리</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.longtermtrends.com/stocks-vs-gold-comparison/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">LongtermTrends — S&amp;P 500 vs 금</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.thetrading.tools/gold-silver-ratio" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">thetrading.tools — 금·은 비율 일별</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.thetrading.tools/copper-price" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">thetrading.tools — 글로벌 구리 가격</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 5. Detailed Commodities Time-Series Data Table -->
+                <section class="macro-card rounded-2xl overflow-hidden">
+                    <div class="px-5 sm:px-6 py-4 border-b border-blue-400/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h2 id="comTableTitle" class="text-sm font-bold text-slate-100">원자재 · 실물자산 시계열 상세 데이터 테이블</h2>
+                        <span class="text-[11px] text-slate-400">출처: World Bank · Yahoo · FRED · Cboe · 상단 기간 필터 연동 (최신 상단)</span>
+                    </div>
+                    <div class="overflow-x-auto max-h-[420px]">
+                        <table class="w-full text-left border-collapse whitespace-nowrap">
+                            <thead class="sticky top-0 z-10">
+                                <tr class="bg-navy-950 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                                    <th class="py-3 px-4">기준 시점</th>
+                                    <th class="py-3 px-4 text-right">금($/oz)</th>
+                                    <th class="py-3 px-4 text-right">은($/oz)</th>
+                                    <th class="py-3 px-4 text-right">금·은비</th>
+                                    <th class="py-3 px-4 text-right">구리($/lb)</th>
+                                    <th class="py-3 px-4 text-right">구리/금</th>
+                                    <th class="py-3 px-4 text-right">WTI($/bbl)</th>
+                                    <th class="py-3 px-4 text-right">금/원유</th>
+                                    <th class="py-3 px-4 text-right">SPX/금</th>
+                                    <th class="py-3 px-4 text-right">달러지수</th>
+                                </tr>
+                            </thead>
+                            <tbody id="comTableBody" class="divide-y divide-blue-400/10 text-xs sm:text-sm tabular-nums"></tbody>
                         </table>
                     </div>
                 </section>

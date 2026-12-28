@@ -98,7 +98,7 @@ def _safe_float(val):
         f = float(val)
         return f if math.isfinite(f) else None
     s = str(val).strip().replace(",", "").replace("%", "")
-    if not s or s.upper() in {"NA", "N/A", "NAN", ".", "-"}:
+    if not s or s.upper() in {"NA", "N/A", "NAN", ".", "..", "-"}:
         return None
     try:
         f = float(s)
@@ -496,6 +496,412 @@ def collect_valuation_data(rates_payload, prev_valuation=None):
     return val
 
 
+MT_TO_LB = 2204.62262185
+BROWSER_UA_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/126.0.0.0 Safari/537.36"
+    )
+}
+
+
+def _map_to_series(ym_map, digits=2):
+    return [
+        {"date": f"{ym}-01", "value": round(float(ym_map[ym]), digits)}
+        for ym in sorted(ym_map.keys())
+        if ym_map[ym] is not None
+    ]
+
+
+def _normalize_monthly_series(obs_list, scale=1.0, digits=2):
+    """월별 FRED 시계열의 날짜를 YYYY-MM-01로 정규화하고 단위 환산을 적용합니다."""
+    ym_map = {}
+    for item in obs_list or []:
+        dt = item.get("date")
+        val = _safe_float(item.get("value"))
+        if dt and val is not None:
+            ym_map[str(dt)[:7]] = val / scale
+    return _map_to_series(ym_map, digits=digits)
+
+
+def fetch_worldbank_pink_sheet():
+    """World Bank Commodity Markets 페이지에서 최신 Pink Sheet 월별 엑셀을 GET으로 받아 메모리 파싱합니다."""
+    import openpyxl
+
+    page_url = "https://www.worldbank.org/en/research/commodity-markets"
+    page_resp = requests.get(page_url, headers=BROWSER_UA_HEADERS, allow_redirects=True, timeout=30)
+    page_resp.raise_for_status()
+
+    match = re.search(
+        r'href=["\']([^"\']*CMO-Historical-Data-Monthly\.xlsx[^"\']*)["\']',
+        page_resp.text,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        match = re.search(
+            r'href=["\']([^"\']*CMO[^"\']*Monthly\.xlsx[^"\']*)["\']',
+            page_resp.text,
+            flags=re.IGNORECASE,
+        )
+    if not match:
+        raise ValueError("World Bank 페이지에서 CMO-Historical-Data-Monthly.xlsx 링크를 찾지 못했습니다.")
+
+    raw_href = match.group(1).strip()
+    if raw_href.startswith("//"):
+        xlsx_url = "https:" + raw_href
+    else:
+        xlsx_url = urljoin(page_url, raw_href)
+
+    xlsx_resp = requests.get(xlsx_url, headers=BROWSER_UA_HEADERS, allow_redirects=True, timeout=60)
+    xlsx_resp.raise_for_status()
+
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx_resp.content), read_only=True, data_only=True)
+    try:
+        sheet = None
+        for name in wb.sheetnames:
+            if name.strip().lower() == "monthly prices":
+                sheet = wb[name]
+                break
+        if sheet is None:
+            raise ValueError(f"World Bank 엑셀에서 'Monthly Prices' 시트를 찾지 못했습니다 (시트: {wb.sheetnames}).")
+
+        col_idx = {
+            "gold_usd_oz": None,
+            "silver_usd_oz": None,
+            "platinum_usd_oz": None,
+            "copper_usd_lb": None,
+            "wti_usd_bbl": None,
+            "brent_usd_bbl": None,
+            "natgas_usd_mmbtu": None,
+            "aluminum_usd_mt": None,
+            "iron_ore_usd_mt": None,
+        }
+
+        header_found = False
+        rows_iter = sheet.iter_rows(values_only=True)
+        for row_num, row in enumerate(rows_iter, start=1):
+            if row_num > 15:
+                break
+            norm_cells = [
+                re.sub(r"\s+", " ", str(c or "")).strip().lower()
+                for c in (row or [])
+            ]
+            has_gold = any("gold" in h for h in norm_cells)
+            has_other = any(("silver" in h or "copper" in h or "crude oil" in h) for h in norm_cells)
+            if has_gold and has_other:
+                for idx, h in enumerate(norm_cells):
+                    if not h:
+                        continue
+                    if col_idx["gold_usd_oz"] is None and "gold" in h:
+                        col_idx["gold_usd_oz"] = idx
+                    elif col_idx["silver_usd_oz"] is None and "silver" in h:
+                        col_idx["silver_usd_oz"] = idx
+                    elif col_idx["platinum_usd_oz"] is None and "platinum" in h:
+                        col_idx["platinum_usd_oz"] = idx
+                    elif col_idx["copper_usd_lb"] is None and "copper" in h:
+                        col_idx["copper_usd_lb"] = idx
+                    elif col_idx["wti_usd_bbl"] is None and "crude oil, wti" in h:
+                        col_idx["wti_usd_bbl"] = idx
+                    elif col_idx["brent_usd_bbl"] is None and "crude oil, brent" in h:
+                        col_idx["brent_usd_bbl"] = idx
+                    elif col_idx["natgas_usd_mmbtu"] is None and ("natural gas, us" in h or "natural gas, u.s." in h):
+                        col_idx["natgas_usd_mmbtu"] = idx
+                    elif col_idx["aluminum_usd_mt"] is None and "aluminum" in h:
+                        col_idx["aluminum_usd_mt"] = idx
+                    elif col_idx["iron_ore_usd_mt"] is None and "iron ore" in h:
+                        col_idx["iron_ore_usd_mt"] = idx
+                header_found = True
+                break
+
+        if not header_found:
+            raise ValueError("World Bank 'Monthly Prices' 시트 상위 15행에서 컬럼 헤더를 찾지 못했습니다.")
+
+        date_re = re.compile(r"^(\d{4})M(\d{2})$")
+        series_maps = {k: {} for k in col_idx.keys()}
+
+        for row in rows_iter:
+            if not row or row[0] is None:
+                continue
+            dt_str = str(row[0]).strip()
+            m = date_re.match(dt_str)
+            if not m:
+                continue
+            ym = f"{m.group(1)}-{m.group(2)}"
+
+            for key, idx in col_idx.items():
+                if idx is None or idx >= len(row):
+                    continue
+                val = _safe_float(row[idx])
+                if val is None:
+                    continue
+                if key == "copper_usd_lb":
+                    val = val / MT_TO_LB
+                series_maps[key][ym] = val
+
+        result = {}
+        for key, ym_map in series_maps.items():
+            if not ym_map:
+                continue
+            digits = 4 if key == "copper_usd_lb" else 2
+            result[key] = _map_to_series(ym_map, digits=digits)
+
+        print(
+            f"[COM] World Bank Pink Sheet 로드 완료: "
+            f"금 {len(result.get('gold_usd_oz', []))}개월, "
+            f"은 {len(result.get('silver_usd_oz', []))}개월, "
+            f"구리 {len(result.get('copper_usd_lb', []))}개월, "
+            f"WTI {len(result.get('wti_usd_bbl', []))}개월",
+            flush=True,
+        )
+        return result
+    finally:
+        wb.close()
+
+
+def fetch_yahoo_commodities():
+    """Yahoo Finance Chart API로 최근 3개월 원자재 선물을 수집해 월말 종가로 압축합니다."""
+    symbols = {
+        "gold_usd_oz": "GC=F",
+        "silver_usd_oz": "SI=F",
+        "platinum_usd_oz": "PL=F",
+        "copper_usd_lb": "HG=F",
+        "wti_usd_bbl": "CL=F",
+        "brent_usd_bbl": "BZ=F",
+        "natgas_usd_mmbtu": "NG=F",
+    }
+    headers = {"User-Agent": "Mozilla/5.0"}
+    out = {}
+
+    for key, sym in symbols.items():
+        try:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+            resp = requests.get(
+                url,
+                params={"range": "3mo", "interval": "1d"},
+                headers=headers,
+                timeout=20,
+            )
+            resp.raise_for_status()
+            chart = (resp.json() or {}).get("chart") or {}
+            results = chart.get("result") or []
+            if not results:
+                continue
+            res0 = results[0]
+            timestamps = res0.get("timestamp") or []
+            quote = ((res0.get("indicators") or {}).get("quote") or [{}])[0]
+            closes = quote.get("close") or []
+
+            daily = []
+            for ts, px in zip(timestamps, closes):
+                val = _safe_float(px)
+                if ts is None or val is None:
+                    continue
+                if key == "copper_usd_lb" and val > 100.0:
+                    val = val / 100.0
+                dt_iso = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+                daily.append({"date": dt_iso, "value": val})
+
+            digits = 4 if key == "copper_usd_lb" else 2
+            monthly = _resample_monthly_last(daily, digits=digits)
+            if monthly:
+                out[key] = monthly
+        except Exception as exc:
+            print(f"[COM] Yahoo {sym} 로드 실패(무시): {_short_err(exc)}", flush=True)
+
+    print(f"[COM] Yahoo Finance 보완 로드 완료: {len(out)}/{len(symbols)}종", flush=True)
+    return out
+
+
+def _merge_newer_months(base_series, supplement_series, digits=2):
+    """base_series의 마지막 기준월보다 최신인 월(또는 base가 비었을 때 전체)만 supplement에서 덧붙입니다."""
+    base_map = _to_monthly_map(base_series)
+    supp_map = _to_monthly_map(supplement_series)
+    if not supp_map:
+        return _map_to_series(base_map, digits=digits)
+    if not base_map:
+        return _map_to_series(supp_map, digits=digits)
+    last_base_ym = max(base_map.keys())
+    merged = dict(base_map)
+    for ym, v in supp_map.items():
+        if ym > last_base_ym:
+            merged[ym] = v
+    return _map_to_series(merged, digits=digits)
+
+
+def _load_previous_commodities(path="data.json"):
+    """기존 data.json에 저장된 이전 commodities 데이터를 안전하게 불러옵니다."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            prev = json.load(f)
+        prev_com = prev.get("commodities") if isinstance(prev, dict) else None
+        return prev_com if isinstance(prev_com, dict) else {}
+    except Exception as exc:
+        print(f"[COM] 기존 data.json의 commodities 로드 실패(무시): {exc}", flush=True)
+        return {}
+
+
+def collect_commodities_data(valuation_payload=None, prev_commodities=None):
+    """무료 원자재 데이터(World Bank, Yahoo, FRED, Cboe SPX 재사용)와 파생 비율을 non-fatal로 수집·산출합니다."""
+    prev = prev_commodities if isinstance(prev_commodities, dict) else {}
+    com = {}
+
+    # 1) World Bank Pink Sheet (1960~)
+    wb_data = {}
+    try:
+        wb_data = fetch_worldbank_pink_sheet()
+    except Exception as exc:
+        print(f"[COM] World Bank Pink Sheet 로드 실패(FRED/Yahoo/이전 데이터 폴백): {_short_err(exc)}", flush=True)
+
+    # 2) Yahoo Finance Chart API (최근 3개월 공백 보완)
+    yahoo_data = {}
+    try:
+        yahoo_data = fetch_yahoo_commodities()
+    except Exception as exc:
+        print(f"[COM] Yahoo Finance 보완 로드 실패(무시): {_short_err(exc)}", flush=True)
+
+    # 3) FRED 무료 원자재·달러 시리즈 (중단된 금/은 및 SP500 절대 미사용)
+    fred_daily_specs = [
+        ("wti_usd_bbl", "DCOILWTICO", "1986-01-01", 2),
+        ("brent_usd_bbl", "DCOILBRENTEU", "1987-01-01", 2),
+        ("natgas_usd_mmbtu", "DHHNGSP", "1997-01-01", 2),
+        ("broad_usd", "DTWEXBGS", "2006-01-01", 2),
+    ]
+    fred_series = {}
+    for key, sid, start, digits in fred_daily_specs:
+        try:
+            raw_obs = fetch_fred(sid, start)
+            monthly = _resample_monthly_last(raw_obs, digits=digits)
+            if monthly:
+                fred_series[key] = monthly
+                print(f"[COM] FRED {sid} 로드 완료: {len(monthly)}개월 (일별 원본 {len(raw_obs)}건)", flush=True)
+        except Exception as exc:
+            print(f"[COM] FRED {sid} 로드 실패: {_short_err(exc)}", flush=True)
+
+    fred_monthly_specs = [
+        ("copper_usd_lb", "PCOPPUSDM", "1992-01-01", MT_TO_LB, 4),
+        ("all_index", "PALLFNFINDEXM", "1992-01-01", 1.0, 2),
+        ("energy_index", "PNRGINDEXM", "1992-01-01", 1.0, 2),
+        ("metal_index", "PMETAINDEXM", "1992-01-01", 1.0, 2),
+        ("food_index", "PFOODINDEXM", "1992-01-01", 1.0, 2),
+    ]
+    for key, sid, start, scale, digits in fred_monthly_specs:
+        try:
+            raw_obs = fetch_fred(sid, start)
+            monthly = _normalize_monthly_series(raw_obs, scale=scale, digits=digits)
+            if monthly:
+                fred_series[key] = monthly
+                print(f"[COM] FRED {sid} 로드 완료: {len(monthly)}개월", flush=True)
+        except Exception as exc:
+            print(f"[COM] FRED {sid} 로드 실패: {_short_err(exc)}", flush=True)
+
+    # Merge commodities: World Bank (base) -> FRED (newer months for energy/copper) -> Yahoo (newest gap)
+    primary_specs = [
+        ("gold_usd_oz", 2, False),
+        ("silver_usd_oz", 2, False),
+        ("platinum_usd_oz", 2, False),
+        ("copper_usd_lb", 4, True),
+        ("wti_usd_bbl", 2, True),
+        ("brent_usd_bbl", 2, True),
+        ("natgas_usd_mmbtu", 2, True),
+    ]
+    for key, digits, use_fred in primary_specs:
+        merged = wb_data.get(key) or []
+        if use_fred and fred_series.get(key):
+            merged = _merge_newer_months(merged, fred_series[key], digits=digits)
+        if yahoo_data.get(key):
+            merged = _merge_newer_months(merged, yahoo_data[key], digits=digits)
+        if merged:
+            com[key] = merged
+        elif prev.get(key):
+            com[key] = prev[key]
+
+    # Optional World Bank metals
+    for opt_key in ("aluminum_usd_mt", "iron_ore_usd_mt"):
+        if wb_data.get(opt_key):
+            com[opt_key] = wb_data[opt_key]
+        elif prev.get(opt_key):
+            com[opt_key] = prev[opt_key]
+
+    # IMF Commodity Indices & Broad USD Index
+    for idx_key in ("all_index", "energy_index", "metal_index", "food_index", "broad_usd"):
+        if fred_series.get(idx_key):
+            com[idx_key] = fred_series[idx_key]
+        elif prev.get(idx_key):
+            com[idx_key] = prev[idx_key]
+
+    # 4) Reuse Cboe SPX monthly close from valuation (or fallback direct fetch)
+    spx_series = []
+    if isinstance(valuation_payload, dict):
+        spx_series = valuation_payload.get("cboe_spx") or valuation_payload.get("spx_cboe") or []
+    if not spx_series:
+        try:
+            spx_series = fetch_cboe_spx()
+        except Exception as exc:
+            print(f"[COM] Cboe SPX 폴백 로드 실패: {_short_err(exc)}", flush=True)
+
+    # 5) Derived Ratios (monthly YYYY-MM-01)
+    gold_m = _to_monthly_map(com.get("gold_usd_oz"))
+    silver_m = _to_monthly_map(com.get("silver_usd_oz"))
+    copper_m = _to_monthly_map(com.get("copper_usd_lb"))
+    wti_m = _to_monthly_map(com.get("wti_usd_bbl"))
+    brent_m = _to_monthly_map(com.get("brent_usd_bbl"))
+    spx_m = _to_monthly_map(spx_series)
+
+    gsr = []
+    for ym in sorted(set(gold_m.keys()) & set(silver_m.keys())):
+        if silver_m[ym] > 0:
+            gsr.append({"date": f"{ym}-01", "value": round(gold_m[ym] / silver_m[ym], 2)})
+    if gsr:
+        com["gold_silver_ratio"] = gsr
+        print(f"[COM] 금·은 비율 산출 완료: {len(gsr)}개월 (최신 {gsr[-1]['date']}: {gsr[-1]['value']})", flush=True)
+    elif prev.get("gold_silver_ratio"):
+        com["gold_silver_ratio"] = prev["gold_silver_ratio"]
+
+    cgr = []
+    for ym in sorted(set(copper_m.keys()) & set(gold_m.keys())):
+        if gold_m[ym] > 0:
+            cgr.append({"date": f"{ym}-01", "value": round(copper_m[ym] / gold_m[ym], 6)})
+    if cgr:
+        com["copper_gold_ratio"] = cgr
+        print(f"[COM] 구리/금 비율 산출 완료: {len(cgr)}개월 (최신 {cgr[-1]['date']}: {cgr[-1]['value']})", flush=True)
+    elif prev.get("copper_gold_ratio"):
+        com["copper_gold_ratio"] = prev["copper_gold_ratio"]
+
+    gor = []
+    for ym in sorted(set(gold_m.keys()) & set(wti_m.keys())):
+        if wti_m[ym] > 5.0:
+            gor.append({"date": f"{ym}-01", "value": round(gold_m[ym] / wti_m[ym], 2)})
+    if gor:
+        com["gold_oil_ratio"] = gor
+        print(f"[COM] 금/원유 비율 산출 완료: {len(gor)}개월 (최신 {gor[-1]['date']}: {gor[-1]['value']})", flush=True)
+    elif prev.get("gold_oil_ratio"):
+        com["gold_oil_ratio"] = prev["gold_oil_ratio"]
+
+    spx_gold = []
+    for ym in sorted(set(spx_m.keys()) & set(gold_m.keys())):
+        if gold_m[ym] > 0:
+            spx_gold.append({"date": f"{ym}-01", "value": round(spx_m[ym] / gold_m[ym], 3)})
+    if spx_gold:
+        com["spx_gold_ratio"] = spx_gold
+        print(f"[COM] SPX/금 비율 산출 완료: {len(spx_gold)}개월 (최신 {spx_gold[-1]['date']}: {spx_gold[-1]['value']})", flush=True)
+    elif prev.get("spx_gold_ratio"):
+        com["spx_gold_ratio"] = prev["spx_gold_ratio"]
+
+    brent_wti = []
+    for ym in sorted(set(brent_m.keys()) & set(wti_m.keys())):
+        brent_wti.append({"date": f"{ym}-01", "value": round(brent_m[ym] - wti_m[ym], 2)})
+    if brent_wti:
+        com["brent_wti_spread"] = brent_wti
+        print(f"[COM] Brent-WTI 스프레드 산출 완료: {len(brent_wti)}개월 (최신 {brent_wti[-1]['date']}: {brent_wti[-1]['value']})", flush=True)
+    elif prev.get("brent_wti_spread"):
+        com["brent_wti_spread"] = prev["brent_wti_spread"]
+
+    return com
+
+
 def _latest_item(obs_list):
     if not obs_list:
         return None
@@ -568,6 +974,7 @@ def build_macro_snapshot(payload):
     rates = payload.get("rates", {})
     credit = payload.get("credit", {})
     valuation = payload.get("valuation", {})
+    commodities = payload.get("commodities", {})
 
     def val(series, scale=1.0, digits=2):
         item = _latest_item(series)
@@ -675,6 +1082,25 @@ def build_macro_snapshot(payload):
             "ndx_spx_ratio": _series_snapshot_stats(valuation.get("ndx_spx_ratio"), digits=3),
             "ixic_spx_ratio": _series_snapshot_stats(valuation.get("ixic_spx_ratio"), digits=3),
         },
+        "commodities": {
+            "gold_usd_oz": _series_snapshot_stats(commodities.get("gold_usd_oz"), digits=2),
+            "silver_usd_oz": _series_snapshot_stats(commodities.get("silver_usd_oz"), digits=2),
+            "platinum_usd_oz": _series_snapshot_stats(commodities.get("platinum_usd_oz"), digits=2),
+            "copper_usd_lb": _series_snapshot_stats(commodities.get("copper_usd_lb"), digits=4),
+            "wti_usd_bbl": _series_snapshot_stats(commodities.get("wti_usd_bbl"), digits=2),
+            "brent_usd_bbl": _series_snapshot_stats(commodities.get("brent_usd_bbl"), digits=2),
+            "natgas_usd_mmbtu": _series_snapshot_stats(commodities.get("natgas_usd_mmbtu"), digits=2),
+            "gold_silver_ratio": _series_snapshot_stats(commodities.get("gold_silver_ratio"), digits=2),
+            "copper_gold_ratio": _series_snapshot_stats(commodities.get("copper_gold_ratio"), digits=6),
+            "gold_oil_ratio": _series_snapshot_stats(commodities.get("gold_oil_ratio"), digits=2),
+            "spx_gold_ratio": _series_snapshot_stats(commodities.get("spx_gold_ratio"), digits=3),
+            "brent_wti_spread": _series_snapshot_stats(commodities.get("brent_wti_spread"), digits=2),
+            "all_index": _series_snapshot_stats(commodities.get("all_index"), digits=2),
+            "energy_index": _series_snapshot_stats(commodities.get("energy_index"), digits=2),
+            "metal_index": _series_snapshot_stats(commodities.get("metal_index"), digits=2),
+            "food_index": _series_snapshot_stats(commodities.get("food_index"), digits=2),
+            "broad_usd": _series_snapshot_stats(commodities.get("broad_usd"), digits=2),
+        },
     }
 
 
@@ -737,7 +1163,7 @@ def _sanitize_ai_briefing(raw_obj, today_str):
         if labor_clean:
             result["labor"] = labor_clean
 
-    for tab in ("liquidity", "inflation", "rates", "credit", "valuation"):
+    for tab in ("liquidity", "inflation", "rates", "credit", "valuation", "commodities"):
         sec = raw_obj.get(tab)
         if not isinstance(sec, dict):
             continue
@@ -789,7 +1215,7 @@ def generate_ai_briefing(payload):
         "1. 반드시 제공된 JSON 스냅샷 안의 공식 수치만 인용하고, 제공되지 않은 숫자는 절대 지어내지 마세요.\n"
         "2. 모든 텍스트는 자연스럽고 간결한 한국어로 작성하세요.\n"
         "3. 아래 JSON 스키마 키 이름과 타입을 정확히 지키고 순수 JSON 객체만 출력하세요.\n"
-        "4. 점수 기준: liquidity(0=극심 긴축 ~ 100=매우 풍부), rates(0=안정 ~ 100=부채·금리 위험 극심), credit(0=매우 안정 ~ 100=신용경색 위험), valuation(0=역사적 저평가 ~ 100=역사적 고평가 부담 극심).\n\n"
+        "4. 점수 기준: liquidity(0=극심 긴축 ~ 100=매우 풍부), rates(0=안정 ~ 100=부채·금리 위험 극심), credit(0=매우 안정 ~ 100=신용경색 위험), valuation(0=역사적 저평가 ~ 100=역사적 고평가 부담 극심), commodities(0=실물 인플레·안전선호 안정 ~ 100=실물 인플레·안전선호 경계 극심).\n\n"
         "[출력 JSON 스키마]\n"
         "{\n"
         f'  "generated_at": "{today_str}",\n'
@@ -801,11 +1227,12 @@ def generate_ai_briefing(payload):
         '      { "title": "포인트3 제목(수치 포함)", "body": "1~2문장 해설" }\n'
         "    ]\n"
         "  },\n"
-        '  "liquidity": { "badge": "국면 뱃지", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
-        '  "inflation": { "badge": "국면 뱃지", "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
-        '  "rates":     { "badge": "일드커브 국면", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
-        '  "credit":    { "badge": "국면 뱃지", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
-        '  "valuation": { "badge": "국면 뱃지 (예: 역사적 고평가 · 이익률 뒷받침)", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" }\n'
+        '  "liquidity":   { "badge": "국면 뱃지", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
+        '  "inflation":   { "badge": "국면 뱃지", "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
+        '  "rates":       { "badge": "일드커브 국면", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
+        '  "credit":      { "badge": "국면 뱃지", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
+        '  "valuation":   { "badge": "국면 뱃지 (예: 역사적 고평가 · 이익률 뒷받침)", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
+        '  "commodities": { "badge": "국면 뱃지 (예: 안전선호 · 에너지 경계)", "score": 0~100정수, "headline": "핵심 한 줄 제목", "summary": "2문장 요약 (반드시 제공된 수치만 인용)" }\n'
         "}\n\n"
         "[공식 거시경제 최신 스냅샷]\n"
         f"{json.dumps(snapshot, ensure_ascii=False)}"
@@ -993,6 +1420,19 @@ def main():
             payload["valuation"] = prev_valuation
         else:
             payload["valuation"] = {}
+
+    prev_commodities = _load_previous_commodities("data.json")
+    try:
+        payload["commodities"] = collect_commodities_data(
+            valuation_payload=payload.get("valuation"),
+            prev_commodities=prev_commodities,
+        )
+    except Exception as exc:
+        print(f"[COM] 원자재 수집 중 예기치 못한 오류(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        if prev_commodities:
+            payload["commodities"] = prev_commodities
+        else:
+            payload["commodities"] = {}
 
     ai_briefing = generate_ai_briefing(payload)
     if ai_briefing:

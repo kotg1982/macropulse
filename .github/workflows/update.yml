@@ -22,7 +22,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install requests xlrd
+        run: pip install requests xlrd openpyxl
 
       - name: Fetch latest macro data
         env:
