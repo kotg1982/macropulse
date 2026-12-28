@@ -1,12 +1,15 @@
 import os
 import re
 import json
+import time
 import requests
 from datetime import datetime, timezone
 
 FRED_KEY = os.environ["FRED_API_KEY"]
-GEMINI_MODEL = "gemini-3.8-flash"
-GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+MODELS = ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+RETRYABLE_STATUS_CODES = {429, 500, 503, 504}
+FATAL_AUTH_OR_FORMAT_CODES = {400, 401, 403}
+RETRY_DELAYS = (3, 6)
 
 
 def fetch_fred(series_id, start="1970-01-01"):
@@ -265,8 +268,22 @@ def _sanitize_ai_briefing(raw_obj, today_str):
     return result if len(result) > 1 else None
 
 
+def _load_previous_ai_briefing(path="data.json"):
+    """기존 data.json에 저장된 이전 ai_briefing을 안전하게 불러옵니다."""
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            prev = json.load(f)
+        prev_briefing = prev.get("ai_briefing") if isinstance(prev, dict) else None
+        return prev_briefing if isinstance(prev_briefing, dict) and prev_briefing else None
+    except Exception as exc:
+        print(f"[WARN] 기존 data.json의 ai_briefing 로드 실패(무시): {exc}")
+        return None
+
+
 def generate_ai_briefing(payload):
-    """Gemini REST API를 호출해 5개 거시경제 탭 종합 진단(ai_briefing)을 생성합니다. 실패 시 None 반환(non-fatal)."""
+    """Gemini REST API를 멀티 모델 폴백·재시도로 호출해 ai_briefing을 생성합니다. 실패 시 None 반환(non-fatal)."""
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not gemini_key:
         print("[INFO] GEMINI_API_KEY가 설정되지 않아 ai_briefing 생성을 건너뜁니다.")
@@ -316,32 +333,79 @@ def generate_ai_briefing(payload):
         ],
         "generationConfig": {
             "responseMimeType": "application/json",
-            "thinkingConfig": {"thinkingLevel": "LOW"},
         },
     }
 
-    try:
-        resp = requests.post(GEMINI_URL, headers=headers, json=body, timeout=45)
-        resp.raise_for_status()
-        data = resp.json()
-        candidates = data.get("candidates") or []
-        parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
-        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-        if not text.strip():
-            print("[WARN] Gemini API 응답 본문이 비어 있어 ai_briefing을 생략합니다.")
-            return None
+    max_attempts = 1 + len(RETRY_DELAYS)
 
-        parsed = json.loads(_strip_json_fences(text))
-        sanitized = _sanitize_ai_briefing(parsed, today_str)
-        if not sanitized:
-            print("[WARN] Gemini ai_briefing JSON 스키마가 유효하지 않아 생략합니다.")
-            return None
+    for model in MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-        print(f"[INFO] Gemini({GEMINI_MODEL}) ai_briefing 생성 완료 ({sanitized.get('generated_at')}).")
-        return sanitized
-    except Exception as exc:
-        print(f"[WARN] Gemini ai_briefing 생성 실패(수치 데이터는 정상 저장됩니다): {exc}")
-        return None
+        for attempt in range(max_attempts):
+            try:
+                resp = requests.post(url, headers=headers, json=body, timeout=45)
+            except requests.exceptions.RequestException as exc:
+                if attempt < len(RETRY_DELAYS):
+                    delay = RETRY_DELAYS[attempt]
+                    print(
+                        f"[WARN] Gemini({model}) 네트워크/타임아웃 오류({exc}) -> "
+                        f"{delay}초 후 재시도 ({attempt + 1}/{len(RETRY_DELAYS)})"
+                    )
+                    time.sleep(delay)
+                    continue
+                print(f"[WARN] Gemini({model}) 재시도 모두 실패({exc}) -> 다음 모델로 전환합니다.")
+                break
+
+            status = resp.status_code
+
+            if status in FATAL_AUTH_OR_FORMAT_CODES:
+                snippet = (resp.text or "").strip().replace("\n", " ")[:300]
+                print(
+                    f"[ERROR] Gemini({model}) 인증/요청 형식 오류(HTTP {status}): {snippet} "
+                    "— 재시도 없이 ai_briefing 생성을 중단합니다."
+                )
+                return None
+
+            if status in RETRYABLE_STATUS_CODES:
+                if attempt < len(RETRY_DELAYS):
+                    delay = RETRY_DELAYS[attempt]
+                    print(
+                        f"[WARN] Gemini({model}) 일시 오류(HTTP {status}) -> "
+                        f"{delay}초 후 재시도 ({attempt + 1}/{len(RETRY_DELAYS)})"
+                    )
+                    time.sleep(delay)
+                    continue
+                print(f"[WARN] Gemini({model}) HTTP {status} 재시도 한도 초과 -> 다음 모델로 전환합니다.")
+                break
+
+            if status != 200:
+                snippet = (resp.text or "").strip().replace("\n", " ")[:300]
+                print(f"[WARN] Gemini({model}) 예상치 못한 응답(HTTP {status}): {snippet} -> 다음 모델로 전환합니다.")
+                break
+
+            try:
+                data = resp.json()
+                candidates = data.get("candidates") or []
+                parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+                text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+                if not text.strip():
+                    print(f"[WARN] Gemini({model}) 응답 본문이 비어 있음 -> 다음 모델로 전환합니다.")
+                    break
+
+                parsed = json.loads(_strip_json_fences(text))
+                sanitized = _sanitize_ai_briefing(parsed, today_str)
+                if not sanitized:
+                    print(f"[WARN] Gemini({model}) ai_briefing JSON 스키마 유효성 실패 -> 다음 모델로 전환합니다.")
+                    break
+
+                print(f"[INFO] Gemini({model}) ai_briefing 생성 완료 ({sanitized.get('generated_at')}).")
+                return sanitized
+            except Exception as exc:
+                print(f"[WARN] Gemini({model}) 응답 파싱 실패({exc}) -> 다음 모델로 전환합니다.")
+                break
+
+    print("[WARN] 모든 Gemini 모델 호출이 실패했습니다(수치 데이터는 정상 저장됩니다).")
+    return None
 
 
 def main():
@@ -404,6 +468,11 @@ def main():
     ai_briefing = generate_ai_briefing(payload)
     if ai_briefing:
         payload["ai_briefing"] = ai_briefing
+    else:
+        prev_briefing = _load_previous_ai_briefing("data.json")
+        if prev_briefing:
+            payload["ai_briefing"] = prev_briefing
+            print("[INFO] 이전 data.json의 ai_briefing을 유지합니다.")
 
     with open("data.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False)
