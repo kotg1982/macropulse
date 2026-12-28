@@ -65,6 +65,23 @@ import {
     switchCommoditiesTimeframe,
     toggleComRealYieldInvert
 } from './tabs/commodities.js';
+import {
+    cryptoHeader,
+    renderCryptoCharts,
+    populateCryptoTable,
+    updateCryptoKpis,
+    applyCryptoLiveData,
+    switchCryptoView,
+    switchCryptoTimeframe,
+    setCryptoDomMode,
+    setCryptoTvlMode,
+    toggleCryptoFarsideFlows,
+    setCryptoIndexSub,
+    setCryptoMacroOverlay,
+    toggleCryptoLogScale,
+    toggleCryptoMacroInvert,
+    setCryptoAssetCompMode
+} from './tabs/crypto.js';
 
 // ==========================================
 // 1. App State & Safe Chart.js Loader
@@ -89,7 +106,8 @@ const TAB_REGISTRY = {
     rates: { header: ratesHeader, renderCharts: renderRatesCharts },
     credit: { header: creditHeader, renderCharts: renderCreditCharts },
     valuation: { header: valuationHeader, renderCharts: renderValuationCharts },
-    commodities: { header: commoditiesHeader, renderCharts: renderCommoditiesCharts }
+    commodities: { header: commoditiesHeader, renderCharts: renderCommoditiesCharts },
+    crypto: { header: cryptoHeader, renderCharts: renderCryptoCharts }
 };
 
 function configureChartDefaults() {
@@ -177,7 +195,7 @@ function switchTab(section) {
     activeSection = targetSection;
     toggleSidebar(false);
 
-    const tabs = ['labor', 'liquidity', 'inflation', 'rates', 'credit', 'valuation', 'commodities'];
+    const tabs = ['labor', 'liquidity', 'inflation', 'rates', 'credit', 'valuation', 'commodities', 'crypto'];
     const activeNavClass = 'w-full nav-active flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium transition-all';
     const inactiveNavClass = 'w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent transition-all';
     const activeMobClass = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white shrink-0';
@@ -343,6 +361,7 @@ function updateAllKpis() {
     updateCreditKpis();
     updateValuationKpis();
     updateCommoditiesKpis();
+    updateCryptoKpis();
 }
 
 function populateAllTables() {
@@ -354,6 +373,7 @@ function populateAllTables() {
     populateCreditTable();
     populateValuationTable();
     populateCommoditiesTable();
+    populateCryptoTable();
 }
 
 function applyLiveDataPayload(raw) {
@@ -366,6 +386,7 @@ function applyLiveDataPayload(raw) {
     applyCreditLiveData(raw.credit, LIVE_DATA_HELPERS);
     applyValuationLiveData(raw.valuation, LIVE_DATA_HELPERS);
     applyCommoditiesLiveData(raw.commodities, raw.rates, LIVE_DATA_HELPERS);
+    applyCryptoLiveData(raw.crypto, raw.liquidity, raw.rates, raw.valuation, LIVE_DATA_HELPERS);
 
     return true;
 }
@@ -387,6 +408,7 @@ async function loadLiveData(showNotice = false) {
             populateCreditTable();
             populateValuationTable();
             populateCommoditiesTable();
+            populateCryptoTable();
             applyAiBriefing(raw.ai_briefing);
             switchTab(activeSection);
             if (showNotice) showComingSoon('최신 공식 데이터(data.json)를 성공적으로 반영했습니다.');
@@ -421,7 +443,17 @@ Object.assign(window, {
     switchValTimeframe: range => switchValuationTimeframe(range, ensureChartJsLoaded),
     switchComView: view => switchCommoditiesView(view, ensureChartJsLoaded),
     switchComTimeframe: range => switchCommoditiesTimeframe(range, ensureChartJsLoaded),
-    toggleComRealYieldInvert: () => toggleComRealYieldInvert(ensureChartJsLoaded)
+    toggleComRealYieldInvert: () => toggleComRealYieldInvert(ensureChartJsLoaded),
+    switchCryptoView: view => switchCryptoView(view, ensureChartJsLoaded),
+    switchCryptoTimeframe: range => switchCryptoTimeframe(range, ensureChartJsLoaded),
+    setCryptoDomMode: mode => setCryptoDomMode(mode, ensureChartJsLoaded),
+    setCryptoTvlMode: mode => setCryptoTvlMode(mode, ensureChartJsLoaded),
+    toggleCryptoFarsideFlows: () => toggleCryptoFarsideFlows(ensureChartJsLoaded),
+    setCryptoIndexSub: sub => setCryptoIndexSub(sub, ensureChartJsLoaded),
+    setCryptoMacroOverlay: ov => setCryptoMacroOverlay(ov, ensureChartJsLoaded),
+    toggleCryptoLogScale: () => toggleCryptoLogScale(ensureChartJsLoaded),
+    toggleCryptoMacroInvert: () => toggleCryptoMacroInvert(ensureChartJsLoaded),
+    setCryptoAssetCompMode: mode => setCryptoAssetCompMode(mode, ensureChartJsLoaded)
 });
 
 function initApp() {

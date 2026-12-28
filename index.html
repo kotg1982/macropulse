@@ -133,6 +133,15 @@
                     </div>
                     <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300 border border-blue-400/25">LIVE</span>
                 </button>
+
+                <!-- Tab 8: Crypto & Digital Assets -->
+                <button id="nav-crypto" onclick="switchTab('crypto')" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent transition-all">
+                    <div class="flex items-center gap-3">
+                        <span id="dot-crypto" class="w-2 h-2 rounded-full bg-slate-500 transition-all"></span>
+                        <span>암호화폐 · 디지털자산 (Crypto)</span>
+                    </div>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300 border border-blue-400/25">LIVE</span>
+                </button>
             </nav>
         </div>
 
@@ -208,6 +217,9 @@
                     </button>
                     <button id="mobile-tab-commodities" onclick="switchTab('commodities')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-navy-800 text-slate-400 border border-blue-400/15 shrink-0">
                         원자재 · 실물자산
+                    </button>
+                    <button id="mobile-tab-crypto" onclick="switchTab('crypto')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-navy-800 text-slate-400 border border-blue-400/15 shrink-0">
+                        암호화폐
                     </button>
                 </div>
             </div>
@@ -2368,6 +2380,426 @@
                                 </tr>
                             </thead>
                             <tbody id="comTableBody" class="divide-y divide-blue-400/10 text-xs sm:text-sm tabular-nums"></tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- SECTION 8: CRYPTO & DIGITAL ASSETS                        -->
+            <!-- ========================================================= -->
+            <div id="section-crypto" class="max-w-7xl mx-auto space-y-6 hidden">
+
+                <!-- 0. Empty / Waiting Data Fallback Banner -->
+                <div id="cryptoEmptyBanner" class="rounded-2xl px-5 py-4 bg-blue-500/10 border border-blue-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <span class="mt-1 w-2.5 h-2.5 rounded-full bg-indigo-400 shrink-0 animate-pulse"></span>
+                        <div>
+                            <p class="text-xs sm:text-sm font-semibold text-sky-200">암호화폐 데이터 대기 중 — GitHub Actions 실행 후 자동 채워집니다</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">
+                                CMC/CoinGecko 도미넌스, Coin Metrics BTC·ETH·MVRV, DefiLlama TVL·스테이블코인, 미국 현물 ETF 거래대금이 <code class="text-sky-300">./data.json</code>에 반영되면 자동으로 표시됩니다.
+                            </p>
+                        </div>
+                    </div>
+                    <button onclick="loadLiveData(true)" class="self-start sm:self-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 border border-blue-400/30 text-sky-300 hover:bg-blue-500/20 transition-colors shrink-0">
+                        데이터 다시 확인
+                    </button>
+                </div>
+
+                <!-- 1. Crypto Comprehensive Diagnosis Banner -->
+                <section class="macro-card rounded-2xl p-5 sm:p-6">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                        <div class="space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2.5">
+                                <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">MacroPulse 암호화폐 · 디지털자산 종합 진단</span>
+                                <span id="ai-badge-crypto" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-400/25">
+                                    <span id="ai-badge-dot-crypto" class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                                    <span id="ai-badge-text-crypto">자동 진단 대기</span>
+                                </span>
+                                <span id="ai-meta-crypto" class="hidden text-[11px] font-medium px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-300/90 border border-sky-400/20 tabular-nums"></span>
+                            </div>
+                            <h2 id="ai-title-crypto" class="text-base sm:text-lg font-bold text-slate-100">
+                                도미넌스 · 온체인 MVRV · 스테이블코인 M2 · 미국 현물 ETF 기반 디지털자산 사이클 진단
+                            </h2>
+                            <p id="ai-summary-crypto" class="text-xs text-slate-400 leading-relaxed">
+                                BTC/ETH 도미넌스, 공포·탐욕·알트코인 시즌 지수, DefiLlama 체인별 TVL 및 스테이블코인 유동성, 미국 현물 ETF 자금 흐름과 글로벌 타 자산 대비 위상을 통합 추적합니다. GitHub Actions 실행 후 최신 AI 브리핑이 자동 반영됩니다.
+                            </p>
+                        </div>
+
+                        <div class="lg:w-72 shrink-0 p-4 rounded-xl bg-navy-950/70 border border-indigo-400/20">
+                            <div class="flex items-end justify-between mb-2">
+                                <span id="ai-score-label-crypto" class="text-xs font-medium text-slate-400">크립토 사이클 · 과열 스코어</span>
+                                <span id="ai-score-crypto" class="text-2xl font-bold text-indigo-300 tabular-nums">— <span class="text-xs font-normal text-slate-500">/ 100</span></span>
+                            </div>
+                            <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                                <div id="ai-gauge-crypto" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-500" style="width: 0%;"></div>
+                            </div>
+                            <div class="flex justify-between text-[10px] text-slate-500 mt-1.5 tabular-nums">
+                                <span>공포·침체 (0)</span>
+                                <span>중립 (50)</span>
+                                <span>과열·탐욕 (80+)</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2. Crypto 6 Core KPI Cards -->
+                <section aria-label="핵심 암호화폐 지표" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <!-- KPI 1: Total Market Cap & BTC / ETH Price -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">전체 시총 · BTC / ETH 가격</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-amber-300 border border-amber-400/20">TOTAL MCAP · BTC · ETH</span>
+                            </div>
+                            <span id="kpi-crypto-mcap-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-crypto-mcap" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-crypto-mcap-sub" class="text-xs text-slate-400 tabular-nums">
+                            GitHub Actions 실행 후 전체 시총 및 BTC·ETH 가격이 표시됩니다.
+                        </p>
+                    </div>
+
+                    <!-- KPI 2: Dominance -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">도미넌스 (BTC.D / ETH.D)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-indigo-300 border border-indigo-400/20">BTC.D · ETH.D · BTC+ETH</span>
+                            </div>
+                            <span id="kpi-crypto-dom-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-crypto-dom" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-crypto-dom-sub" class="text-xs text-slate-400 tabular-nums">
+                            BTC.D · ETH.D · BTC+ETH 합산 비중 표시
+                        </p>
+                    </div>
+
+                    <!-- KPI 3: Fear & Greed + Altcoin Season -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400" title="Alternative.me 공포·탐욕, BlockchainCenter 90D 알트시즌 및 CMC 최신 참고치">공포·탐욕 &amp; 알트코인 시즌 (90일)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-sky-300 border border-blue-400/20">F&amp;G · ALT SEASON 90D</span>
+                            </div>
+                            <span id="kpi-crypto-sentiment-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-crypto-sentiment" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-crypto-sentiment-sub" class="text-xs text-slate-400 tabular-nums">
+                            공포·탐욕(Alternative.me) &amp; 알트시즌 90일 (CMC 참고)
+                        </p>
+                    </div>
+
+                    <!-- KPI 4: DeFi Total TVL & #1 Chain -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">DeFi 총 TVL &amp; 1위 체인 비중</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-indigo-300 border border-indigo-400/20">DEFILLAMA TVL · DEX 24H</span>
+                            </div>
+                            <span id="kpi-crypto-tvl-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-crypto-tvl" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-xl font-semibold text-slate-500 ml-1">B</span>
+                        </div>
+                        <p id="kpi-crypto-tvl-sub" class="text-xs text-slate-400 tabular-nums">
+                            DefiLlama DeFi 총 TVL · DEX 24h 거래대금
+                        </p>
+                    </div>
+
+                    <!-- KPI 5: Stablecoin Market Cap (On-Chain M2) -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">스테이블코인 시총 · 온체인 M2</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-emerald-300 border border-emerald-400/20">PEGGED USD · USDT+USDC</span>
+                            </div>
+                            <span id="kpi-crypto-stable-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-crypto-stable" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-xl font-semibold text-slate-500 ml-1">B</span>
+                        </div>
+                        <p id="kpi-crypto-stable-sub" class="text-xs text-slate-400 tabular-nums">
+                            온체인 M2 · 30일 순증감 및 USDT/USDC 비중
+                        </p>
+                    </div>
+
+                    <!-- KPI 6: BTC MVRV · Mayer Multiple & ETH/BTC -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">BTC MVRV · Mayer &amp; ETH/BTC</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-rose-300 border border-rose-400/20">MVRV · MAYER 200D · HALVING</span>
+                            </div>
+                            <span id="kpi-crypto-onchain-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-crypto-onchain" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-crypto-onchain-sub" class="text-xs text-slate-400 tabular-nums">
+                            BTC MVRV · Mayer Multiple · ETH/BTC 및 반감기 경과일
+                        </p>
+                    </div>
+                </section>
+
+                <!-- 3. Crypto Main Interactive Chart (5 Views + Sub-Toggles) -->
+                <section class="macro-card rounded-2xl p-5 sm:p-6">
+                    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-4">
+                        <div>
+                            <h2 id="cryptoChartTitle" class="text-base sm:text-lg font-bold text-slate-100">BTC · ETH · 스테이블코인 장기 상대 시총 비중 (2015~현재)</h2>
+                            <p id="cryptoChartSubtitle" class="text-xs text-slate-400 mt-0.5">Coin Metrics(BTC/ETH 시총) + DefiLlama(USD 스테이블) 및 일별 누적 전체 시총 도미넌스 전환 지원</p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <div class="inline-flex flex-wrap p-1 rounded-xl bg-navy-950/90 border border-blue-400/15 gap-0.5">
+                                <button id="crypto-tab-dominance" onclick="switchCryptoView('dominance')" class="crypto-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-blue-600 text-white shadow-sm">
+                                    시총 · 도미넌스
+                                </button>
+                                <button id="crypto-tab-tvl" onclick="switchCryptoView('tvl')" class="crypto-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    체인별 TVL 비중
+                                </button>
+                                <button id="crypto-tab-flows" onclick="switchCryptoView('flows')" class="crypto-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    기관 자금 · 스테이블
+                                </button>
+                                <button id="crypto-tab-indices" onclick="switchCryptoView('indices')" class="crypto-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    유명 지수 · 온체인
+                                </button>
+                                <button id="crypto-tab-macro" onclick="switchCryptoView('macro')" class="crypto-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    BTC vs 매크로
+                                </button>
+                            </div>
+
+                            <div class="inline-flex flex-wrap p-1 rounded-xl bg-navy-950/90 border border-blue-400/15 gap-0.5">
+                                <button id="crypto-range-1y" onclick="switchCryptoTimeframe('1y')" class="crypto-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    1년
+                                </button>
+                                <button id="crypto-range-3y" onclick="switchCryptoTimeframe('3y')" class="crypto-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    3년
+                                </button>
+                                <button id="crypto-range-6y" onclick="switchCryptoTimeframe('6y')" class="crypto-range px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 transition-all">
+                                    2020~2026
+                                </button>
+                                <button id="crypto-range-all" onclick="switchCryptoTimeframe('all')" class="crypto-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    역사 전체
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Contextual Sub-bars per View -->
+                    <!-- View 1 Sub-bar: Dominance Mode -->
+                    <div id="cryptoDomSubbar" class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <span id="cryptoDomAccumBadge" class="hidden text-[11px] px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-400/25"></span>
+                        <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-navy-950/80 border border-blue-400/15 ml-auto">
+                            <button id="crypto-dom-share" onclick="setCryptoDomMode('share')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 border border-blue-400/25 transition-all">
+                                장기 상대비중 (2015~)
+                            </button>
+                            <button id="crypto-dom-cumulative" onclick="setCryptoDomMode('cumulative')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                누적 전체 도미넌스
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- View 2 Sub-bar: TVL % vs $B -->
+                    <div id="cryptoTvlSubbar" class="hidden flex items-center justify-end gap-2 mb-3">
+                        <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-navy-950/80 border border-blue-400/15">
+                            <button id="crypto-tvl-share" onclick="setCryptoTvlMode('share')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 border border-blue-400/25 transition-all">
+                                비중(%) 보기
+                            </button>
+                            <button id="crypto-tvl-amount" onclick="setCryptoTvlMode('amount')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                금액($B) 보기
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- View 3 Sub-bar: Optional Farside Daily Flow Toggle -->
+                    <div id="cryptoFlowsSubbar" class="hidden flex items-center justify-end gap-2 mb-3">
+                        <button id="cryptoFarsideToggleBtn" onclick="toggleCryptoFarsideFlows()" class="hidden px-3 py-1 rounded-lg text-xs font-medium bg-navy-950 text-slate-400 border border-blue-400/20 hover:text-slate-200 transition-all">
+                            Farside 일별 순유입 보기: OFF
+                        </button>
+                    </div>
+
+                    <!-- View 4 Sub-bar: 4 Famous Index & On-chain Sub-toggles -->
+                    <div id="cryptoIndicesSubbar" class="hidden flex flex-wrap items-center justify-end gap-1.5 mb-3">
+                        <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-navy-950/80 border border-blue-400/15">
+                            <button id="crypto-idx-fng" onclick="setCryptoIndexSub('fng')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 border border-blue-400/25 transition-all">
+                                공포·탐욕
+                            </button>
+                            <button id="crypto-idx-alt" onclick="setCryptoIndexSub('alt')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                알트코인 시즌 (30/90/365)
+                            </button>
+                            <button id="crypto-idx-cmc" onclick="setCryptoIndexSub('cmc')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                CMC 20 / 100
+                            </button>
+                            <button id="crypto-idx-onchain" onclick="setCryptoIndexSub('onchain')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                MVRV · Mayer · 200주선
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- View 5 Sub-bar: BTC Log Scale + Macro Overlay Selector + Real Yield Invert -->
+                    <div id="cryptoMacroSubbar" class="hidden flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button id="cryptoLogBtn" onclick="toggleCryptoLogScale()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/35 transition-all">
+                                로그 스케일: ON
+                            </button>
+                            <button id="cryptoMacroInvertBtn" onclick="toggleCryptoMacroInvert()" class="hidden px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/35 transition-all">
+                                실질금리 역축: ON
+                            </button>
+                        </div>
+                        <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-navy-950/80 border border-blue-400/15">
+                            <button id="crypto-macro-m2" onclick="setCryptoMacroOverlay('m2')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 border border-blue-400/25 transition-all">
+                                미국 M2
+                            </button>
+                            <button id="crypto-macro-netliq" onclick="setCryptoMacroOverlay('netliq')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                연준 순유동성
+                            </button>
+                            <button id="crypto-macro-real10" onclick="setCryptoMacroOverlay('real10')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                10Y 실질금리
+                            </button>
+                            <button id="crypto-macro-ndx" onclick="setCryptoMacroOverlay('ndx')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                나스닥-100
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="relative w-full h-[330px] sm:h-[390px]">
+                        <canvas id="cryptoMainChart"></canvas>
+                        <div id="cryptoMainEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                            <p class="text-sm font-semibold text-slate-200">GitHub Actions 실행 후 자동 채워집니다</p>
+                            <p class="text-xs text-slate-400 mt-1">암호화폐 시총·온체인·DeFi·ETF 데이터가 로드되면 인터랙티브 차트가 표시됩니다.</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 4. Bottom 3-Column Secondary Cards -->
+                <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- Left (5 cols): Crypto vs Other Asset Classes Market Cap -->
+                    <div class="lg:col-span-5 macro-card rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
+                        <div>
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                                <div>
+                                    <h2 class="text-base font-bold text-slate-100">암호화폐 vs 타 자산 시총 비교</h2>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">글로벌 주요 자산 대비 디지털자산 위상</p>
+                                </div>
+                                <div class="inline-flex items-center gap-1 p-0.5 rounded-lg bg-navy-950/80 border border-blue-400/15">
+                                    <button id="crypto-asset-scale" onclick="setCryptoAssetCompMode('scale')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 border border-blue-400/25 transition-all">
+                                        시총 규모
+                                    </button>
+                                    <button id="crypto-asset-history" onclick="setCryptoAssetCompMode('history')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 border border-transparent transition-all">
+                                        역사 비중
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="relative h-[260px] w-full">
+                                <canvas id="cryptoAssetsChart"></canvas>
+                                <div id="cryptoAssetsEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                                    <p class="text-xs font-medium text-slate-300">타 자산 시총 비교 대기 중</p>
+                                    <p class="text-[11px] text-slate-500 mt-1">GitHub Actions 실행 후 자동 채워집니다.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="mt-3 pt-2.5 border-t border-blue-400/10 text-[10px] text-slate-500 leading-snug">
+                            금 시총 = WGC 224,200톤 × 실시간 금값 / 글로벌 주식·채권 = SIFMA 2025년 말 참고치
+                        </p>
+                    </div>
+
+                    <!-- Center (3 cols): Chain TVL Donut + Stablecoin Share Bar -->
+                    <div class="lg:col-span-3 macro-card rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-100">체인별 TVL 비중</h2>
+                            <p class="text-[11px] text-slate-400 mt-0.5 mb-3">DefiLlama 실시간 상위 체인 점유율</p>
+                            <div class="relative h-[205px] w-full">
+                                <canvas id="cryptoChainDonut"></canvas>
+                                <div id="cryptoDonutEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-3 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                                    <p class="text-xs font-medium text-slate-300">체인 TVL 도넛 대기 중</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-blue-400/10">
+                            <p class="text-[11px] font-semibold text-slate-300 mb-1.5">스테이블코인 점유율 (USDT / USDC / 기타)</p>
+                            <div id="cryptoStableShareBar" class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden flex">
+                                <div class="w-full h-full bg-slate-800"></div>
+                            </div>
+                            <div id="cryptoStableShareLegend" class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 mt-1.5 tabular-nums">
+                                <span class="text-slate-500">스테이블코인 비중 대기 중</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right (4 cols): Free Institutional & On-chain Live Chart Shortcuts -->
+                    <div class="lg:col-span-4 macro-card rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-3.5">
+                                <div>
+                                    <h2 class="text-base font-bold text-slate-100">기관 · 온체인 무료 실시간 차트 바로가기</h2>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">현물 ETF 순유입 · 온체인 실시간 보완</p>
+                                </div>
+                                <span class="text-[11px] px-2.5 py-1 rounded-full bg-blue-500/15 text-sky-300 border border-blue-400/25 font-semibold shrink-0">외부 링크</span>
+                            </div>
+                            <div class="space-y-2">
+                                <a href="https://farside.co.uk/btc/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">Farside — BTC 현물 ETF 순유입</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://farside.co.uk/ethereum-etf-flow-all-data/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">Farside — ETH 현물 ETF 순유입</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.coinglass.com/etf/bitcoin" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">CoinGlass — Bitcoin ETF Tracker</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://m.sosovalue.com/assets/etf/us-btc-spot" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">SoSoValue — US Spot BTC ETF</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://defillama.com/chains" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">DefiLlama — Chains &amp; TVL</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://defillama.com/stablecoins" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">DefiLlama — Stablecoins</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                                <a href="https://www.blockchaincenter.net/altcoin-season-index/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <span class="text-xs font-medium text-slate-200 group-hover:text-sky-300 transition-colors">BlockchainCenter — Altcoin Season</span>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 5. Detailed Crypto Time-Series Data Table (10 Columns) -->
+                <section class="macro-card rounded-2xl overflow-hidden">
+                    <div class="px-5 sm:px-6 py-4 border-b border-blue-400/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h2 id="cryptoTableTitle" class="text-sm font-bold text-slate-100">암호화폐 · 온체인 시계열 상세 데이터 테이블</h2>
+                        <span class="text-[11px] text-slate-400">출처: Coin Metrics · DefiLlama · Alternative.me · BlockchainCenter · 상단 기간 필터 연동 (최신 상단)</span>
+                    </div>
+                    <div class="overflow-x-auto max-h-[420px]">
+                        <table class="w-full text-left border-collapse whitespace-nowrap">
+                            <thead class="sticky top-0 z-10">
+                                <tr class="bg-navy-950 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                                    <th class="py-3 px-4">기준 시점</th>
+                                    <th class="py-3 px-4 text-right">BTC($)</th>
+                                    <th class="py-3 px-4 text-right">ETH($)</th>
+                                    <th class="py-3 px-4 text-right">ETH/BTC</th>
+                                    <th class="py-3 px-4 text-right">MVRV</th>
+                                    <th class="py-3 px-4 text-right">스테이블($B)</th>
+                                    <th class="py-3 px-4 text-right">DeFi TVL($B)</th>
+                                    <th class="py-3 px-4 text-right">공포탐욕</th>
+                                    <th class="py-3 px-4 text-right">알트시즌(90D)</th>
+                                    <th class="py-3 px-4 text-right">BTC/금(%)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cryptoTableBody" class="divide-y divide-blue-400/10 text-xs sm:text-sm tabular-nums"></tbody>
                         </table>
                     </div>
                 </section>

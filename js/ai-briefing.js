@@ -2,7 +2,7 @@
 // AI Briefing Auto-Integration (data.json -> ai_briefing)
 // ==========================================
 
-const BRIEFING_TABS = ['labor', 'liquidity', 'inflation', 'rates', 'credit', 'valuation', 'commodities'];
+const BRIEFING_TABS = ['labor', 'liquidity', 'inflation', 'rates', 'credit', 'valuation', 'commodities', 'crypto'];
 
 const TONE_STYLES = {
     good: {

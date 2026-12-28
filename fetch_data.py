@@ -7,7 +7,7 @@ import math
 import time
 import statistics
 import requests
-from datetime import datetime, timezone
+from datetime import datetime, date, timezone, timedelta
 from urllib.parse import urljoin
 
 FRED_KEY = os.environ["FRED_API_KEY"]
@@ -432,6 +432,10 @@ def collect_valuation_data(rates_payload, prev_valuation=None):
             ratio = ((float(item["value"]) / 1000.0) / gdp_q[qk]) * 100.0
             buffett.append({"date": _quarter_key_to_date(qk), "value": round(ratio, 2)})
     buffett.sort(key=lambda x: x["date"])
+    if z1_obs:
+        val["z1_mcap"] = z1_obs
+    elif prev.get("z1_mcap"):
+        val["z1_mcap"] = prev["z1_mcap"]
     if buffett:
         val["buffett_indicator"] = buffett
         print(f"[VAL] 버핏 지수 산출 완료: {len(buffett)}분기 (최신 {buffett[-1]['date']}: {buffett[-1]['value']}%)", flush=True)
@@ -902,6 +906,1116 @@ def collect_commodities_data(valuation_payload=None, prev_commodities=None):
     return com
 
 
+# ==========================================
+# CRYPTO & DIGITAL ASSETS (100% Free, Keyless)
+# ==========================================
+GOLD_TONNES_WGC = 224200.0
+TROY_OZ_PER_TONNE = 32150.7466
+GLOBAL_EQUITIES_REF = 157.8e12  # SIFMA Capital Markets Fact Book 2026 (2025년 말 기준)
+GLOBAL_BONDS_REF = 160.7e12     # SIFMA Capital Markets Fact Book 2026 (2025년 말 기준)
+CRYPTO_HALVING_DATES = ("2012-11-28", "2016-07-09", "2020-05-11", "2024-04-20")
+TARGET_DEFI_CHAINS = ("Ethereum", "Solana", "Tron", "BSC", "Base", "Arbitrum", "Bitcoin")
+
+
+def _load_previous_crypto(path="data.json"):
+    """기존 data.json에 저장된 이전 crypto 데이터를 안전하게 불러옵니다."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            prev = json.load(f)
+        prev_crypto = prev.get("crypto") if isinstance(prev, dict) else None
+        return prev_crypto if isinstance(prev_crypto, dict) else {}
+    except Exception as exc:
+        print(f"[CRYPTO] 기존 data.json의 crypto 로드 실패(무시): {exc}", flush=True)
+        return {}
+
+
+def _fetch_crypto_global_snapshot():
+    """1순위 CMC Keyless Public API, 실패 시 2순위 CoinGecko Public API로 글로벌 시총·도미넌스를 조회합니다."""
+    # 1) CoinMarketCap Keyless Public API
+    try:
+        url = "https://pro-api.coinmarketcap.com/public-api/v1/global-metrics/quotes/latest"
+        resp = requests.get(url, params={"convert": "USD"}, headers=BROWSER_UA_HEADERS, timeout=25)
+        resp.raise_for_status()
+        body = resp.json() or {}
+        status = body.get("status") or {}
+        if str(status.get("error_code")) == "0" and isinstance(body.get("data"), dict):
+            d = body["data"]
+            usd = (d.get("quote") or {}).get("USD") or {}
+            total_mcap = _safe_float(usd.get("total_market_cap"))
+            total_vol = _safe_float(usd.get("total_volume_24h"))
+            btc_d = _safe_float(d.get("btc_dominance"))
+            eth_d = _safe_float(d.get("eth_dominance"))
+            stable_mcap = _safe_float(usd.get("stablecoin_market_cap") or d.get("stablecoin_market_cap"))
+            if total_mcap and btc_d is not None and eth_d is not None:
+                snap = {
+                    "source": "CoinMarketCap",
+                    "last_updated": str(usd.get("last_updated") or d.get("last_updated") or "")[:19],
+                    "total_market_cap_usd": round(total_mcap, 2),
+                    "total_volume_24h_usd": round(total_vol, 2) if total_vol is not None else None,
+                    "btc_dominance": round(btc_d, 2),
+                    "eth_dominance": round(eth_d, 2),
+                    "btc_eth_dominance": round(btc_d + eth_d, 2),
+                    "stablecoin_market_cap": round(stable_mcap, 2) if stable_mcap is not None else None,
+                    "stable_dominance": round((stable_mcap / total_mcap) * 100.0, 2) if (stable_mcap and total_mcap > 0) else None,
+                }
+                print(
+                    f"[CRYPTO] CMC 글로벌 스냅샷 완료: 총시총 ${total_mcap / 1e12:.2f}T, "
+                    f"BTC.D {snap['btc_dominance']}%, ETH.D {snap['eth_dominance']}%",
+                    flush=True,
+                )
+                return snap
+        print(f"[CRYPTO] CMC 글로벌 비정상 응답(CoinGecko 폴백): error_code={status.get('error_code')}", flush=True)
+    except Exception as exc:
+        print(f"[CRYPTO] CMC 글로벌 실패(CoinGecko 폴백): {_short_err(exc)}", flush=True)
+
+    # 2) CoinGecko Public API Fallback
+    url = "https://api.coingecko.com/api/v3/global"
+    resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=25)
+    resp.raise_for_status()
+    d = (resp.json() or {}).get("data") or {}
+    total_mcap = _safe_float((d.get("total_market_cap") or {}).get("usd"))
+    total_vol = _safe_float((d.get("total_volume") or {}).get("usd"))
+    pct = d.get("market_cap_percentage") or {}
+    btc_d = _safe_float(pct.get("btc"))
+    eth_d = _safe_float(pct.get("eth"))
+    usdt_d = _safe_float(pct.get("usdt")) or 0.0
+    usdc_d = _safe_float(pct.get("usdc")) or 0.0
+    stable_d = round(usdt_d + usdc_d, 2) if (usdt_d > 0 or usdc_d > 0) else None
+    updated_ts = d.get("updated_at")
+    last_upd = (
+        datetime.fromtimestamp(int(updated_ts), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        if updated_ts
+        else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    )
+    if not total_mcap or btc_d is None or eth_d is None:
+        raise ValueError("CoinGecko /api/v3/global 응답에서 필수 필드를 찾지 못했습니다.")
+
+    snap = {
+        "source": "CoinGecko",
+        "last_updated": last_upd,
+        "total_market_cap_usd": round(total_mcap, 2),
+        "total_volume_24h_usd": round(total_vol, 2) if total_vol is not None else None,
+        "btc_dominance": round(btc_d, 2),
+        "eth_dominance": round(eth_d, 2),
+        "btc_eth_dominance": round(btc_d + eth_d, 2),
+        "stablecoin_market_cap": round(total_mcap * (stable_d / 100.0), 2) if stable_d is not None else None,
+        "stable_dominance": stable_d,
+    }
+    print(
+        f"[CRYPTO] CoinGecko 글로벌 스냅샷 완료: 총시총 ${total_mcap / 1e12:.2f}T, "
+        f"BTC.D {snap['btc_dominance']}%, ETH.D {snap['eth_dominance']}%",
+        flush=True,
+    )
+    return snap
+
+
+def _fetch_coinmetrics_btc_eth():
+    """Coin Metrics Community API에서 BTC/ETH 일별 시계열(2015~현재)을 페이지 순회 수집합니다."""
+    url = "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics"
+    params = {
+        "assets": "btc,eth",
+        "metrics": "CapMrktCurUSD,CapMVRVCur,PriceUSD,SplyCur",
+        "frequency": "1d",
+        "page_size": 10000,
+        "start_time": "2015-01-01",
+    }
+    rows = []
+    next_url = url
+    next_params = params
+    for _ in range(10):
+        resp = requests.get(next_url, params=next_params, headers={"User-Agent": "Mozilla/5.0"}, timeout=35)
+        resp.raise_for_status()
+        body = resp.json() or {}
+        batch = body.get("data") or []
+        rows.extend(batch)
+        next_url = body.get("next_page_url")
+        next_params = None
+        if not next_url:
+            break
+
+    by_asset = {"btc": {}, "eth": {}}
+    for row in rows:
+        asset = str(row.get("asset") or "").lower()
+        if asset not in by_asset:
+            continue
+        dt = str(row.get("time") or "")[:10]
+        if len(dt) != 10:
+            continue
+        by_asset[asset][dt] = {
+            "date": dt,
+            "price": _safe_float(row.get("PriceUSD")),
+            "mcap": _safe_float(row.get("CapMrktCurUSD")),
+            "mvrv": _safe_float(row.get("CapMVRVCur")),
+            "supply": _safe_float(row.get("SplyCur")),
+        }
+
+    btc_daily = [by_asset["btc"][d] for d in sorted(by_asset["btc"].keys())]
+    eth_daily = [by_asset["eth"][d] for d in sorted(by_asset["eth"].keys())]
+    print(f"[CRYPTO] Coin Metrics 완료: BTC {len(btc_daily)}일, ETH {len(eth_daily)}일", flush=True)
+    return btc_daily, eth_daily
+
+
+def _fetch_yahoo_chart_series(symbol, range_str="10y", interval="1wk"):
+    """Yahoo Finance Chart API에서 가격·거래량 시계열을 조회합니다."""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+    resp = requests.get(
+        url,
+        params={"range": range_str, "interval": interval},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=25,
+    )
+    resp.raise_for_status()
+    chart = (resp.json() or {}).get("chart") or {}
+    results = chart.get("result") or []
+    if not results:
+        return []
+    res0 = results[0]
+    timestamps = res0.get("timestamp") or []
+    quote = ((res0.get("indicators") or {}).get("quote") or [{}])[0]
+    closes = quote.get("close") or []
+    volumes = quote.get("volume") or [None] * len(timestamps)
+    out = []
+    for ts, px, vol in zip(timestamps, closes, volumes):
+        val = _safe_float(px)
+        if ts is None or val is None:
+            continue
+        dt = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+        out.append({"date": dt, "close": val, "volume": _safe_float(vol) or 0.0})
+    return out
+
+
+def _fetch_fng_and_indices(prev_indices):
+    """Alternative.me 공포·탐욕, BlockchainCenter 알트코인 시즌, CMC 최신/20/100 지수를 non-fatal로 수집합니다."""
+    prev_idx = prev_indices if isinstance(prev_indices, dict) else {}
+    indices = {}
+
+    # 1) Alternative.me Fear & Greed (2018-02~present)
+    try:
+        resp = requests.get("https://api.alternative.me/fng/", params={"limit": 0}, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        resp.raise_for_status()
+        raw_list = (resp.json() or {}).get("data") or []
+        daily_map = {}
+        for item in raw_list:
+            ts = _safe_float(item.get("timestamp"))
+            val = _safe_float(item.get("value"))
+            if ts is None or val is None:
+                continue
+            dt = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+            daily_map[dt] = {
+                "date": dt,
+                "value": int(round(val)),
+                "classification": str(item.get("value_classification") or "").strip(),
+            }
+        if daily_map:
+            sorted_dates = sorted(daily_map.keys())
+            monthly_map = {}
+            for dt in sorted_dates:
+                monthly_map[dt[:7]] = daily_map[dt]["value"]
+            indices["fng_monthly"] = [
+                {"date": f"{ym}-01", "value": monthly_map[ym]}
+                for ym in sorted(monthly_map.keys())
+            ]
+            indices["fng_recent_90d"] = [daily_map[dt] for dt in sorted_dates[-90:]]
+            indices["fng_latest"] = daily_map[sorted_dates[-1]]
+            print(
+                f"[CRYPTO] Alternative.me 공포·탐욕 완료: {len(indices['fng_monthly'])}개월 "
+                f"(최신 {indices['fng_latest']['date']}: {indices['fng_latest']['value']})",
+                flush=True,
+            )
+    except Exception as exc:
+        print(f"[CRYPTO] Alternative.me 공포·탐욕 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        for k in ("fng_monthly", "fng_recent_90d", "fng_latest"):
+            if prev_idx.get(k):
+                indices[k] = prev_idx[k]
+
+    # 1b) CMC Fear & Greed Latest (auxiliary)
+    try:
+        resp = requests.get(
+            "https://pro-api.coinmarketcap.com/public-api/v3/fear-and-greed/latest",
+            headers=BROWSER_UA_HEADERS,
+            timeout=20,
+        )
+        resp.raise_for_status()
+        body = resp.json() or {}
+        if str((body.get("status") or {}).get("error_code")) == "0" and isinstance(body.get("data"), dict):
+            d = body["data"]
+            v = _safe_float(d.get("value"))
+            if v is not None:
+                indices["cmc_fng_latest"] = {
+                    "value": int(round(v)),
+                    "classification": str(d.get("value_classification") or "").strip(),
+                    "updated": str(d.get("update_time") or "")[:10],
+                }
+                print(f"[CRYPTO] CMC 공포·탐욕 최신 완료: {indices['cmc_fng_latest']['value']}", flush=True)
+    except Exception as exc:
+        print(f"[CRYPTO] CMC 공포·탐욕 최신 실패(무시): {_short_err(exc)}", flush=True)
+        if prev_idx.get("cmc_fng_latest"):
+            indices["cmc_fng_latest"] = prev_idx["cmc_fng_latest"]
+
+    # 2) BlockchainCenter Altcoin Season (30/90/365d)
+    try:
+        resp = requests.get(
+            "https://api.blockchaincenter.net/api/coin/altcoinseason/",
+            headers=BROWSER_UA_HEADERS,
+            timeout=30,
+        )
+        resp.raise_for_status()
+        body = resp.json() or {}
+        score_obj = body.get("score") if isinstance(body, dict) else None
+        if isinstance(score_obj, dict):
+            s30_raw = score_obj.get("30") or {}
+            s90_raw = score_obj.get("90") or {}
+            s365_raw = score_obj.get("365") or {}
+            all_dates = sorted(set(s30_raw.keys()) | set(s90_raw.keys()) | set(s365_raw.keys()))
+            daily_alt = []
+            monthly_alt = {}
+            for dt in all_dates:
+                if len(str(dt)) < 10:
+                    continue
+                d_iso = str(dt)[:10]
+                v30 = _safe_float(s30_raw.get(dt))
+                v90 = _safe_float(s90_raw.get(dt))
+                v365 = _safe_float(s365_raw.get(dt))
+                if v30 is None and v90 is None and v365 is None:
+                    continue
+                rec = {
+                    "date": d_iso,
+                    "s30": int(round(v30)) if v30 is not None else None,
+                    "s90": int(round(v90)) if v90 is not None else None,
+                    "s365": int(round(v365)) if v365 is not None else None,
+                }
+                daily_alt.append(rec)
+                monthly_alt[d_iso[:7]] = {
+                    "date": f"{d_iso[:7]}-01",
+                    "s30": rec["s30"],
+                    "s90": rec["s90"],
+                    "s365": rec["s365"],
+                }
+            if daily_alt:
+                indices["altcoin_season_monthly"] = [monthly_alt[ym] for ym in sorted(monthly_alt.keys())]
+                indices["altcoin_season_recent_90d"] = daily_alt[-90:]
+                indices["altcoin_season_latest"] = daily_alt[-1]
+                print(
+                    f"[CRYPTO] BlockchainCenter 알트시즌 완료: {len(indices['altcoin_season_monthly'])}개월 "
+                    f"(최신 90D: {indices['altcoin_season_latest']['s90']})",
+                    flush=True,
+                )
+    except Exception as exc:
+        print(f"[CRYPTO] BlockchainCenter 알트시즌 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        for k in ("altcoin_season_monthly", "altcoin_season_recent_90d", "altcoin_season_latest"):
+            if prev_idx.get(k):
+                indices[k] = prev_idx[k]
+
+    # 2b) CMC Altcoin Season Latest (auxiliary)
+    try:
+        resp = requests.get(
+            "https://pro-api.coinmarketcap.com/public-api/v1/altcoin-season-index/latest",
+            headers=BROWSER_UA_HEADERS,
+            timeout=20,
+        )
+        resp.raise_for_status()
+        body = resp.json() or {}
+        if str((body.get("status") or {}).get("error_code")) == "0" and isinstance(body.get("data"), dict):
+            d = body["data"]
+            v = _safe_float(d.get("value") if d.get("value") is not None else d.get("altcoinIndex"))
+            if v is not None:
+                indices["cmc_altcoin_season_latest"] = {
+                    "value": int(round(v)),
+                    "updated": str(d.get("updateTime") or d.get("last_updated") or "")[:10],
+                }
+                print(f"[CRYPTO] CMC 알트시즌 최신 완료: {indices['cmc_altcoin_season_latest']['value']}", flush=True)
+    except Exception as exc:
+        print(f"[CRYPTO] CMC 알트시즌 최신 실패(무시): {_short_err(exc)}", flush=True)
+        if prev_idx.get("cmc_altcoin_season_latest"):
+            indices["cmc_altcoin_season_latest"] = prev_idx["cmc_altcoin_season_latest"]
+
+    # 3) CMC 20 & CMC 100 Historical Indices (non-fatal)
+    for key, ep in (
+        ("cmc20_monthly", "https://pro-api.coinmarketcap.com/public-api/v3/index/cmc20-historical"),
+        ("cmc100_monthly", "https://pro-api.coinmarketcap.com/public-api/v3/index/cmc100-historical"),
+    ):
+        try:
+            resp = requests.get(ep, headers=BROWSER_UA_HEADERS, timeout=25)
+            resp.raise_for_status()
+            body = resp.json() or {}
+            if str((body.get("status") or {}).get("error_code")) != "0":
+                raise ValueError(f"CMC error_code={(body.get('status') or {}).get('error_code')}")
+            data_field = body.get("data")
+            raw_pts = []
+            if isinstance(data_field, list):
+                raw_pts = data_field
+            elif isinstance(data_field, dict):
+                raw_pts = data_field.get("values") or data_field.get("points") or data_field.get("historical") or []
+            daily_pts = []
+            for pt in raw_pts:
+                if not isinstance(pt, dict):
+                    continue
+                v = _safe_float(pt.get("value"))
+                ts = pt.get("update_time") or pt.get("timestamp") or pt.get("date")
+                if v is None or ts is None:
+                    continue
+                if isinstance(ts, (int, float)) or (isinstance(ts, str) and ts.isdigit()):
+                    t_int = int(float(ts))
+                    if t_int > 1e12:
+                        t_int = int(t_int / 1000)
+                    dt_iso = datetime.fromtimestamp(t_int, tz=timezone.utc).strftime("%Y-%m-%d")
+                else:
+                    dt_iso = str(ts)[:10]
+                if len(dt_iso) == 10:
+                    daily_pts.append({"date": dt_iso, "value": v})
+            monthly = _resample_monthly_last(daily_pts, digits=2)
+            if monthly:
+                indices[key] = monthly
+                print(f"[CRYPTO] {key} 로드 완료: {len(monthly)}개월", flush=True)
+            elif prev_idx.get(key):
+                indices[key] = prev_idx[key]
+        except Exception as exc:
+            print(f"[CRYPTO] {key} 로드 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+            if prev_idx.get(key):
+                indices[key] = prev_idx[key]
+
+    # 4) Halving cycle info
+    today_utc = datetime.now(timezone.utc).date()
+    last_halving = date(2024, 4, 20)
+    indices["days_since_halving"] = max(0, (today_utc - last_halving).days)
+    indices["halving_dates"] = list(CRYPTO_HALVING_DATES)
+
+    return indices
+
+
+def _fetch_defillama_free(prev_crypto):
+    """DefiLlama 무료 엔드포인트만 사용해 체인 TVL·역사 TVL·DEX/수수료·스테이블코인 데이터를 수집합니다."""
+    out = {}
+
+    # 1) All Chains Current TVL Snapshot
+    try:
+        resp = requests.get("https://api.llama.fi/v2/chains", headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        resp.raise_for_status()
+        chains = resp.json() or []
+        valid = []
+        for ch in chains:
+            if not isinstance(ch, dict):
+                continue
+            tvl = _safe_float(ch.get("tvl"))
+            name = str(ch.get("name") or "").strip()
+            if name and tvl is not None and tvl > 0:
+                valid.append((name, tvl))
+        valid.sort(key=lambda x: x[1], reverse=True)
+        total_tvl = sum(v for _, v in valid)
+        if total_tvl > 0:
+            top10 = valid[:10]
+            others_tvl = sum(v for _, v in valid[10:])
+            snap = [
+                {
+                    "name": name,
+                    "tvl_b": round(tvl / 1e9, 2),
+                    "share_pct": round((tvl / total_tvl) * 100.0, 2),
+                }
+                for name, tvl in top10
+            ]
+            if others_tvl > 0:
+                snap.append({
+                    "name": "Others",
+                    "tvl_b": round(others_tvl / 1e9, 2),
+                    "share_pct": round((others_tvl / total_tvl) * 100.0, 2),
+                })
+            out["chain_tvl_snapshot"] = snap
+            out["defi_tvl_total_b"] = round(total_tvl / 1e9, 2)
+            print(
+                f"[CRYPTO] DefiLlama 체인 TVL 스냅샷 완료: 총 ${out['defi_tvl_total_b']}B "
+                f"(1위 {snap[0]['name']} {snap[0]['share_pct']}%)",
+                flush=True,
+            )
+    except Exception as exc:
+        print(f"[CRYPTO] DefiLlama 체인 스냅샷 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        for k in ("chain_tvl_snapshot", "defi_tvl_total_b"):
+            if prev_crypto.get(k) is not None:
+                out[k] = prev_crypto[k]
+
+    # 2) Total Historical DeFi TVL (monthly compressed $B)
+    try:
+        resp = requests.get("https://api.llama.fi/v2/historicalChainTvl", headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        resp.raise_for_status()
+        daily = []
+        for row in resp.json() or []:
+            ts = _safe_float(row.get("date"))
+            tvl = _safe_float(row.get("tvl"))
+            if ts is None or tvl is None:
+                continue
+            dt = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+            daily.append({"date": dt, "value": tvl / 1e9})
+        monthly = _resample_monthly_last(daily, digits=2)
+        if monthly:
+            out["tvl_total_history"] = monthly
+            print(f"[CRYPTO] DefiLlama 전체 TVL 역사 완료: {len(monthly)}개월", flush=True)
+    except Exception as exc:
+        print(f"[CRYPTO] DefiLlama 전체 TVL 역사 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        if prev_crypto.get("tvl_total_history"):
+            out["tvl_total_history"] = prev_crypto["tvl_total_history"]
+
+    # 3) Per-Chain Historical TVL + Precomputed TVL Share (%)
+    chain_monthly_maps = {}
+    for ch in TARGET_DEFI_CHAINS:
+        try:
+            resp = requests.get(
+                f"https://api.llama.fi/v2/historicalChainTvl/{ch}",
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=25,
+            )
+            resp.raise_for_status()
+            daily = []
+            for row in resp.json() or []:
+                ts = _safe_float(row.get("date"))
+                tvl = _safe_float(row.get("tvl"))
+                if ts is None or tvl is None:
+                    continue
+                dt = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+                daily.append({"date": dt, "value": tvl / 1e9})
+            monthly = _resample_monthly_last(daily, digits=2)
+            if monthly:
+                chain_monthly_maps[ch] = _to_monthly_map(monthly)
+        except Exception as exc:
+            print(f"[CRYPTO] DefiLlama {ch} 역사 TVL 실패(무시): {_short_err(exc)}", flush=True)
+
+    if chain_monthly_maps:
+        total_m = _to_monthly_map(out.get("tvl_total_history"))
+        all_yms = sorted(set().union(*(m.keys() for m in chain_monthly_maps.values())))
+        share_hist = []
+        amount_hist = []
+        for ym in all_yms:
+            row_amt = {"date": f"{ym}-01"}
+            sum_chains = 0.0
+            for ch in TARGET_DEFI_CHAINS:
+                v = round(chain_monthly_maps.get(ch, {}).get(ym, 0.0), 2)
+                row_amt[ch] = v
+                sum_chains += v
+            tot = total_m.get(ym)
+            denom = max(tot, sum_chains) if (tot and tot > 0) else sum_chains
+            if denom <= 0:
+                continue
+            others_b = max(0.0, round(denom - sum_chains, 2))
+            row_amt["Others"] = others_b
+            row_pct = {"date": f"{ym}-01"}
+            for ch in TARGET_DEFI_CHAINS:
+                row_pct[ch] = round((row_amt[ch] / denom) * 100.0, 2)
+            row_pct["Others"] = round((others_b / denom) * 100.0, 2)
+            amount_hist.append(row_amt)
+            share_hist.append(row_pct)
+        if share_hist:
+            out["chain_tvl_share_history"] = share_hist
+            out["chain_tvl_amount_history"] = amount_hist
+            print(
+                f"[CRYPTO] DefiLlama 7대 체인 TVL 비중 산출 완료: {len(share_hist)}개월 ({len(chain_monthly_maps)}체인)",
+                flush=True,
+            )
+    else:
+        for k in ("chain_tvl_share_history", "chain_tvl_amount_history"):
+            if prev_crypto.get(k):
+                out[k] = prev_crypto[k]
+
+    # 4) DEX 24h Volume & Protocol Fees 24h Snapshot (Free Overview endpoints ONLY)
+    try:
+        resp = requests.get(
+            "https://api.llama.fi/overview/dexs",
+            params={"excludeTotalDataChart": "true"},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=25,
+        )
+        resp.raise_for_status()
+        val = _safe_float((resp.json() or {}).get("total24h"))
+        if val is not None:
+            out["dex_volume_24h_b"] = round(val / 1e9, 2)
+            print(f"[CRYPTO] DefiLlama DEX 24h 거래대금 완료: ${out['dex_volume_24h_b']}B", flush=True)
+    except Exception as exc:
+        print(f"[CRYPTO] DefiLlama DEX 24h 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        if prev_crypto.get("dex_volume_24h_b") is not None:
+            out["dex_volume_24h_b"] = prev_crypto["dex_volume_24h_b"]
+
+    try:
+        resp = requests.get(
+            "https://api.llama.fi/overview/fees",
+            params={"excludeChart": "true"},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=25,
+        )
+        resp.raise_for_status()
+        val = _safe_float((resp.json() or {}).get("total24h"))
+        if val is not None:
+            out["protocol_fees_24h_m"] = round(val / 1e6, 2)
+            print(f"[CRYPTO] DefiLlama 프로토콜 수수료 24h 완료: ${out['protocol_fees_24h_m']}M", flush=True)
+    except Exception as exc:
+        print(f"[CRYPTO] DefiLlama 수수료 24h 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        if prev_crypto.get("protocol_fees_24h_m") is not None:
+            out["protocol_fees_24h_m"] = prev_crypto["protocol_fees_24h_m"]
+
+    # 5) Stablecoins Total Market Cap History ("On-Chain M2")
+    try:
+        resp = requests.get(
+            "https://stablecoins.llama.fi/stablecoincharts/all",
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        daily = []
+        for row in resp.json() or []:
+            if not isinstance(row, dict):
+                continue
+            ts_raw = row.get("date")
+            circ = row.get("totalCirculatingUSD") or {}
+            usd_val = _safe_float(circ.get("peggedUSD"))
+            if ts_raw is None or usd_val is None or usd_val <= 0:
+                continue
+            dt = datetime.fromtimestamp(int(ts_raw), tz=timezone.utc).strftime("%Y-%m-%d")
+            daily.append({"date": dt, "value": usd_val / 1e9})
+        daily.sort(key=lambda x: x["date"])
+        if daily:
+            monthly = _resample_monthly_last(daily, digits=2)
+            out["stable_mcap_history"] = monthly
+            latest_b = daily[-1]["value"]
+            out["stable_mcap_b"] = round(latest_b, 2)
+            if len(daily) > 30 and daily[-31]["value"] > 0:
+                prev30 = daily[-31]["value"]
+                out["stable_30d_chg_b"] = round(latest_b - prev30, 2)
+                out["stable_30d_chg_pct"] = round(((latest_b / prev30) - 1.0) * 100.0, 2)
+            if len(daily) > 90 and daily[-91]["value"] > 0:
+                prev90 = daily[-91]["value"]
+                out["stable_90d_chg_b"] = round(latest_b - prev90, 2)
+                out["stable_90d_chg_pct"] = round(((latest_b / prev90) - 1.0) * 100.0, 2)
+            print(
+                f"[CRYPTO] DefiLlama 스테이블코인 시총 완료: {len(monthly)}개월 "
+                f"(최신 ${out['stable_mcap_b']}B, 30D {out.get('stable_30d_chg_pct')}%)",
+                flush=True,
+            )
+    except Exception as exc:
+        print(f"[CRYPTO] DefiLlama 스테이블코인 역사 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        for k in (
+            "stable_mcap_history",
+            "stable_mcap_b",
+            "stable_30d_chg_b",
+            "stable_30d_chg_pct",
+            "stable_90d_chg_b",
+            "stable_90d_chg_pct",
+        ):
+            if prev_crypto.get(k) is not None:
+                out[k] = prev_crypto[k]
+
+    # 6) Stablecoins Current Breakdown (pegType == "peggedUSD" ONLY)
+    try:
+        resp = requests.get(
+            "https://stablecoins.llama.fi/stablecoins",
+            params={"includePrices": "false"},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        pegged = (resp.json() or {}).get("peggedAssets") or []
+        usd_assets = []
+        for asset in pegged:
+            if not isinstance(asset, dict):
+                continue
+            if asset.get("pegType") != "peggedUSD":
+                continue
+            circ = asset.get("circulating") or {}
+            mcap = _safe_float(circ.get("peggedUSD"))
+            if mcap is None or mcap <= 0:
+                continue
+            usd_assets.append({
+                "symbol": str(asset.get("symbol") or "").strip(),
+                "name": str(asset.get("name") or "").strip(),
+                "mcap_usd": mcap,
+            })
+        usd_assets.sort(key=lambda x: x["mcap_usd"], reverse=True)
+        total_usd_stable = sum(a["mcap_usd"] for a in usd_assets)
+        if total_usd_stable > 0:
+            top6 = usd_assets[:6]
+            others_usd = sum(a["mcap_usd"] for a in usd_assets[6:])
+            breakdown = [
+                {
+                    "symbol": a["symbol"],
+                    "name": a["name"],
+                    "mcap_b": round(a["mcap_usd"] / 1e9, 2),
+                    "share_pct": round((a["mcap_usd"] / total_usd_stable) * 100.0, 2),
+                }
+                for a in top6
+            ]
+            if others_usd > 0:
+                breakdown.append({
+                    "symbol": "Others",
+                    "name": "기타 USD 스테이블",
+                    "mcap_b": round(others_usd / 1e9, 2),
+                    "share_pct": round((others_usd / total_usd_stable) * 100.0, 2),
+                })
+            usdt_usdc_pct = sum(
+                b["share_pct"] for b in breakdown if b["symbol"].upper() in {"USDT", "USDC"}
+            )
+            out["stable_breakdown"] = breakdown
+            out["usdt_usdc_share_pct"] = round(usdt_usdc_pct, 2)
+            print(
+                f"[CRYPTO] 스테이블코인 비중 완료: 상위 6종 (USDT+USDC {out['usdt_usdc_share_pct']}%)",
+                flush=True,
+            )
+    except Exception as exc:
+        print(f"[CRYPTO] 스테이블코인 비중 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        for k in ("stable_breakdown", "usdt_usdc_share_pct"):
+            if prev_crypto.get(k) is not None:
+                out[k] = prev_crypto[k]
+
+    return out
+
+
+def _parse_farside_flows(html_text):
+    """Farside Investors HTML 테이블에서 일별 날짜와 Total(US$m) 순유입을 best-effort로 추출합니다."""
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html_text, flags=re.IGNORECASE | re.DOTALL)
+    out = []
+    for row_html in rows:
+        cells = re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row_html, flags=re.IGNORECASE | re.DOTALL)
+        if len(cells) < 3:
+            continue
+        cleaned = [re.sub(r"<[^>]+>", "", c).replace("&nbsp;", " ").strip() for c in cells]
+        raw_dt = cleaned[0]
+        iso_dt = None
+        for fmt in ("%d %b %Y", "%d-%b-%Y", "%Y-%m-%d"):
+            try:
+                iso_dt = datetime.strptime(raw_dt, fmt).strftime("%Y-%m-%d")
+                break
+            except ValueError:
+                continue
+        if not iso_dt:
+            continue
+        raw_total = cleaned[-1].replace(",", "").strip()
+        if not raw_total or raw_total in {"-", "—", "0.0", "0"}:
+            if raw_total in {"0.0", "0"}:
+                out.append({"date": iso_dt, "value": 0.0})
+            continue
+        neg = False
+        if raw_total.startswith("(") and raw_total.endswith(")"):
+            neg = True
+            raw_total = raw_total[1:-1].strip()
+        val = _safe_float(raw_total)
+        if val is not None:
+            if neg:
+                val = -abs(val)
+            out.append({"date": iso_dt, "value": round(val, 1)})
+    return out
+
+
+def _fetch_institutional_proxies(prev_crypto):
+    """Yahoo Finance 현물 ETF 월간 달러 거래대금 및 Farside 일별 순유입(best-effort)을 수집합니다."""
+    out = {}
+
+    btc_etfs = ("IBIT", "FBTC", "GBTC", "BITB", "ARKB")
+    eth_etfs = ("ETHA", "ETHE")
+    proxy_stocks = ("MSTR", "COIN")
+
+    btc_monthly_vol = {}
+    eth_monthly_vol = {}
+    proxy_monthly_close = {}
+
+    for group_name, syms, target_vol_map in (
+        ("BTC ETF", btc_etfs, btc_monthly_vol),
+        ("ETH ETF", eth_etfs, eth_monthly_vol),
+    ):
+        ok_cnt = 0
+        for sym in syms:
+            try:
+                rows = _fetch_yahoo_chart_series(sym, range_str="2y", interval="1d")
+                for r in rows:
+                    ym = r["date"][:7]
+                    dvol_b = (r["close"] * r["volume"]) / 1e9
+                    target_vol_map[ym] = target_vol_map.get(ym, 0.0) + dvol_b
+                if rows:
+                    ok_cnt += 1
+            except Exception as exc:
+                print(f"[CRYPTO] Yahoo {sym} 로드 실패(무시): {_short_err(exc)}", flush=True)
+        print(f"[CRYPTO] Yahoo {group_name} 거래대금 완료: {ok_cnt}/{len(syms)}종", flush=True)
+
+    for sym in proxy_stocks:
+        try:
+            rows = _fetch_yahoo_chart_series(sym, range_str="2y", interval="1d")
+            daily = [{"date": r["date"], "value": r["close"]} for r in rows]
+            monthly = _resample_monthly_last(daily, digits=2)
+            if monthly:
+                proxy_monthly_close[sym] = monthly
+        except Exception as exc:
+            print(f"[CRYPTO] Yahoo {sym} 로드 실패(무시): {_short_err(exc)}", flush=True)
+
+    if btc_monthly_vol:
+        out["btc_etf_monthly_dollar_vol"] = _map_to_series(btc_monthly_vol, digits=2)
+    elif prev_crypto.get("btc_etf_monthly_dollar_vol"):
+        out["btc_etf_monthly_dollar_vol"] = prev_crypto["btc_etf_monthly_dollar_vol"]
+
+    if eth_monthly_vol:
+        out["eth_etf_monthly_dollar_vol"] = _map_to_series(eth_monthly_vol, digits=2)
+    elif prev_crypto.get("eth_etf_monthly_dollar_vol"):
+        out["eth_etf_monthly_dollar_vol"] = prev_crypto["eth_etf_monthly_dollar_vol"]
+
+    if proxy_monthly_close:
+        out["proxy_stocks"] = proxy_monthly_close
+    elif prev_crypto.get("proxy_stocks"):
+        out["proxy_stocks"] = prev_crypto["proxy_stocks"]
+
+    # Best-Effort Farside Investors Daily Spot ETF Net Flows (never fail)
+    prev_flows = prev_crypto.get("etf_flow_history") if isinstance(prev_crypto.get("etf_flow_history"), dict) else {}
+    flows = {"btc": list(prev_flows.get("btc") or []), "eth": list(prev_flows.get("eth") or [])}
+    farside_targets = (
+        ("btc", ("https://farside.co.uk/btc/",)),
+        ("eth", ("https://farside.co.uk/eth/", "https://farside.co.uk/ethereum-etf-flow-all-data/")),
+    )
+    for asset_key, urls in farside_targets:
+        parsed_rows = []
+        for url in urls:
+            try:
+                resp = requests.get(url, headers=BROWSER_UA_HEADERS, allow_redirects=True, timeout=20)
+                if resp.status_code != 200:
+                    print(f"[CRYPTO] Farside {asset_key.upper()} HTTP {resp.status_code}(무시)", flush=True)
+                    continue
+                parsed_rows = _parse_farside_flows(resp.text)
+                if parsed_rows:
+                    break
+            except Exception as exc:
+                print(f"[CRYPTO] Farside {asset_key.upper()} 실패(무시): {_short_err(exc)}", flush=True)
+        if parsed_rows:
+            merged_map = {item["date"]: item["value"] for item in flows[asset_key] if isinstance(item, dict) and item.get("date")}
+            for item in parsed_rows:
+                merged_map[item["date"]] = item["value"]
+            sorted_dts = sorted(merged_map.keys())[-180:]
+            flows[asset_key] = [{"date": d, "value": merged_map[d]} for d in sorted_dts]
+            print(f"[CRYPTO] Farside {asset_key.upper()} 순유입 누적 완료: {len(flows[asset_key])}일", flush=True)
+
+    if flows["btc"] or flows["eth"]:
+        out["etf_flow_history"] = flows
+
+    return out
+
+
+def collect_crypto_data(payload, prev_crypto=None):
+    """100% 무료·무키 암호화폐·온체인·기관 프록시·타 자산 시총 비교 데이터를 수집·산출합니다."""
+    prev = prev_crypto if isinstance(prev_crypto, dict) else {}
+    crypto = {}
+
+    # 1) Global Snapshot (CMC -> CoinGecko fallback)
+    global_snap = None
+    try:
+        global_snap = _fetch_crypto_global_snapshot()
+        crypto["global_snapshot"] = global_snap
+    except Exception as exc:
+        print(f"[CRYPTO] 글로벌 스냅샷 전체 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        if prev.get("global_snapshot"):
+            global_snap = prev["global_snapshot"]
+            crypto["global_snapshot"] = global_snap
+
+    # 2) BTC & ETH Long-Term Series (Coin Metrics -> FRED/Yahoo fallback)
+    btc_daily = []
+    eth_daily = []
+    try:
+        btc_daily, eth_daily = _fetch_coinmetrics_btc_eth()
+    except Exception as exc:
+        print(f"[CRYPTO] Coin Metrics 실패(FRED/Yahoo 폴백 시도): {_short_err(exc)}", flush=True)
+
+    # Supplement or fallback prices via FRED CBBTCUSD / CBETHUSD & Yahoo BTC-USD / ETH-USD
+    if len(btc_daily) < 30:
+        try:
+            fred_btc = fetch_fred("CBBTCUSD", "2015-01-01")
+            if fred_btc:
+                btc_daily = [{"date": x["date"], "price": x["value"], "mcap": None, "mvrv": None, "supply": None} for x in fred_btc]
+                print(f"[CRYPTO] FRED CBBTCUSD 폴백 로드: {len(btc_daily)}일", flush=True)
+        except Exception as exc:
+            print(f"[CRYPTO] FRED CBBTCUSD 폴백 실패(Yahoo 시도): {_short_err(exc)}", flush=True)
+            try:
+                yh_btc = _fetch_yahoo_chart_series("BTC-USD", range_str="10y", interval="1wk")
+                if yh_btc:
+                    btc_daily = [{"date": x["date"], "price": x["close"], "mcap": None, "mvrv": None, "supply": None} for x in yh_btc]
+                    print(f"[CRYPTO] Yahoo BTC-USD 폴백 로드: {len(btc_daily)}주", flush=True)
+            except Exception as exc2:
+                print(f"[CRYPTO] Yahoo BTC-USD 폴백 실패: {_short_err(exc2)}", flush=True)
+
+    if len(eth_daily) < 30:
+        try:
+            fred_eth = fetch_fred("CBETHUSD", "2016-01-01")
+            if fred_eth:
+                eth_daily = [{"date": x["date"], "price": x["value"], "mcap": None, "mvrv": None, "supply": None} for x in fred_eth]
+                print(f"[CRYPTO] FRED CBETHUSD 폴백 로드: {len(eth_daily)}일", flush=True)
+        except Exception as exc:
+            print(f"[CRYPTO] FRED CBETHUSD 폴백 실패(Yahoo 시도): {_short_err(exc)}", flush=True)
+            try:
+                yh_eth = _fetch_yahoo_chart_series("ETH-USD", range_str="10y", interval="1wk")
+                if yh_eth:
+                    eth_daily = [{"date": x["date"], "price": x["close"], "mcap": None, "mvrv": None, "supply": None} for x in yh_eth]
+                    print(f"[CRYPTO] Yahoo ETH-USD 폴백 로드: {len(eth_daily)}주", flush=True)
+            except Exception as exc2:
+                print(f"[CRYPTO] Yahoo ETH-USD 폴백 실패: {_short_err(exc2)}", flush=True)
+
+    # Precompute BTC/ETH metrics on daily array, compress to monthly (+ recent 90d)
+    if btc_daily:
+        btc_prices_d = [{"date": r["date"], "value": r["price"]} for r in btc_daily if r.get("price") is not None]
+        btc_mcaps_d = [{"date": r["date"], "value": r["mcap"]} for r in btc_daily if r.get("mcap") is not None]
+        btc_mvrvs_d = [{"date": r["date"], "value": r["mvrv"]} for r in btc_daily if r.get("mvrv") is not None]
+
+        crypto["btc_price"] = _resample_monthly_last(btc_prices_d, digits=2)
+        if btc_mcaps_d:
+            crypto["btc_mcap_usd"] = _resample_monthly_last(btc_mcaps_d, digits=0)
+        if btc_mvrvs_d:
+            crypto["btc_mvrv"] = _resample_monthly_last(btc_mvrvs_d, digits=3)
+
+        # 200D MA, Mayer Multiple, ATH, Drawdown
+        ma200_d = []
+        mayer_d = []
+        dd_d = []
+        running_ath = 0.0
+        window = []
+        win_sum = 0.0
+        for item in btc_prices_d:
+            px = item["value"]
+            dt = item["date"]
+            if px > running_ath:
+                running_ath = px
+            if running_ath > 0:
+                dd_d.append({"date": dt, "value": ((px / running_ath) - 1.0) * 100.0})
+            window.append(px)
+            win_sum += px
+            if len(window) > 200:
+                win_sum -= window.pop(0)
+            if len(window) == 200:
+                ma = win_sum / 200.0
+                ma200_d.append({"date": dt, "value": ma})
+                if ma > 0:
+                    mayer_d.append({"date": dt, "value": px / ma})
+
+        if ma200_d:
+            crypto["btc_200d_ma"] = _resample_monthly_last(ma200_d, digits=2)
+            crypto["btc_mayer_multiple"] = _resample_monthly_last(mayer_d, digits=3)
+        if dd_d:
+            crypto["btc_drawdown_pct"] = _resample_monthly_last(dd_d, digits=2)
+            crypto["btc_ath"] = round(running_ath, 2)
+            crypto["btc_latest_drawdown_pct"] = round(dd_d[-1]["value"], 2)
+
+        # 200W MA from weekly closes
+        weekly_map = {}
+        for item in btc_prices_d:
+            try:
+                y, m, d = map(int, item["date"].split("-"))
+                iso_y, iso_w, _ = date(y, m, d).isocalendar()
+                weekly_map[(iso_y, iso_w)] = (item["date"], item["value"])
+            except Exception:
+                continue
+        weekly_list = [weekly_map[k] for k in sorted(weekly_map.keys())]
+        ma200w_pts = []
+        w_win = []
+        w_sum = 0.0
+        for dt, px in weekly_list:
+            w_win.append(px)
+            w_sum += px
+            if len(w_win) > 200:
+                w_sum -= w_win.pop(0)
+            if len(w_win) == 200:
+                ma200w_pts.append({"date": dt, "value": w_sum / 200.0})
+        if ma200w_pts:
+            crypto["btc_200w_ma"] = _resample_monthly_last(ma200w_pts, digits=2)
+
+        # Recent 90d BTC summary
+        crypto["btc_recent_90d"] = [
+            {"date": item["date"], "value": round(item["value"], 2)}
+            for item in btc_prices_d[-90:]
+        ]
+    else:
+        for k in (
+            "btc_price", "btc_mcap_usd", "btc_mvrv", "btc_200d_ma",
+            "btc_mayer_multiple", "btc_200w_ma", "btc_drawdown_pct",
+            "btc_ath", "btc_latest_drawdown_pct", "btc_recent_90d",
+        ):
+            if prev.get(k) is not None:
+                crypto[k] = prev[k]
+
+    if eth_daily:
+        eth_prices_d = [{"date": r["date"], "value": r["price"]} for r in eth_daily if r.get("price") is not None]
+        eth_mcaps_d = [{"date": r["date"], "value": r["mcap"]} for r in eth_daily if r.get("mcap") is not None]
+        eth_mvrvs_d = [{"date": r["date"], "value": r["mvrv"]} for r in eth_daily if r.get("mvrv") is not None]
+
+        crypto["eth_price"] = _resample_monthly_last(eth_prices_d, digits=2)
+        if eth_mcaps_d:
+            crypto["eth_mcap_usd"] = _resample_monthly_last(eth_mcaps_d, digits=0)
+        if eth_mvrvs_d:
+            crypto["eth_mvrv"] = _resample_monthly_last(eth_mvrvs_d, digits=3)
+    else:
+        for k in ("eth_price", "eth_mcap_usd", "eth_mvrv"):
+            if prev.get(k) is not None:
+                crypto[k] = prev[k]
+
+    # ETH/BTC Ratio (monthly)
+    btc_p_m = _to_monthly_map(crypto.get("btc_price"))
+    eth_p_m = _to_monthly_map(crypto.get("eth_price"))
+    eth_btc = []
+    for ym in sorted(set(btc_p_m.keys()) & set(eth_p_m.keys())):
+        if btc_p_m[ym] > 0:
+            eth_btc.append({"date": f"{ym}-01", "value": round(eth_p_m[ym] / btc_p_m[ym], 5)})
+    if eth_btc:
+        crypto["eth_btc_ratio"] = eth_btc
+    elif prev.get("eth_btc_ratio"):
+        crypto["eth_btc_ratio"] = prev["eth_btc_ratio"]
+
+    # 3) Famous Crypto Indices (Alternative.me, BlockchainCenter, CMC)
+    crypto["indices"] = _fetch_fng_and_indices(prev.get("indices"))
+
+    # 4) DefiLlama Free Data (TVL, Chains, DEX/Fees, Stablecoins)
+    llama = _fetch_defillama_free(prev)
+    crypto.update(llama)
+
+    # 1b) Update daily cumulative dominance_history now that stable_mcap_b is available
+    dom_hist = list(prev.get("dominance_history") or [])
+    if global_snap and global_snap.get("total_market_cap_usd"):
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        tot_mcap = float(global_snap["total_market_cap_usd"])
+        btc_d = float(global_snap["btc_dominance"])
+        eth_d = float(global_snap["eth_dominance"])
+        btc_eth_d = round(btc_d + eth_d, 2)
+        stable_d = global_snap.get("stable_dominance")
+        if stable_d is None and crypto.get("stable_mcap_b") and tot_mcap > 0:
+            stable_d = round(((float(crypto["stable_mcap_b"]) * 1e9) / tot_mcap) * 100.0, 2)
+            global_snap["stable_dominance"] = stable_d
+        others_d = round(max(0.0, 100.0 - btc_eth_d - (float(stable_d) if stable_d is not None else 0.0)), 2)
+
+        dom_by_date = {
+            str(item["date"])[:10]: item
+            for item in dom_hist
+            if isinstance(item, dict) and item.get("date")
+        }
+        dom_by_date[today_str] = {
+            "date": today_str,
+            "total_mcap": round(tot_mcap, 2),
+            "btc_d": round(btc_d, 2),
+            "eth_d": round(eth_d, 2),
+            "btc_eth_d": btc_eth_d,
+            "others_d": others_d,
+            "stable_d": round(float(stable_d), 2) if stable_d is not None else None,
+        }
+        sorted_dts = sorted(dom_by_date.keys())[-2000:]
+        crypto["dominance_history"] = [dom_by_date[d] for d in sorted_dts]
+    elif dom_hist:
+        crypto["dominance_history"] = dom_hist
+
+    # 2b) Long-term relative share history (2015~present): BTC vs ETH vs Stablecoins
+    btc_mcap_m = _to_monthly_map(crypto.get("btc_mcap_usd"))
+    eth_mcap_m = _to_monthly_map(crypto.get("eth_mcap_usd"))
+    stable_b_m = _to_monthly_map(crypto.get("stable_mcap_history"))
+    share_yms = sorted(btc_mcap_m.keys())
+    btc_eth_share = []
+    for ym in share_yms:
+        b_v = btc_mcap_m.get(ym, 0.0)
+        e_v = eth_mcap_m.get(ym, 0.0)
+        s_v = stable_b_m.get(ym, 0.0) * 1e9
+        denom = b_v + e_v + s_v
+        if denom > 0:
+            btc_eth_share.append({
+                "date": f"{ym}-01",
+                "btc_pct": round((b_v / denom) * 100.0, 2),
+                "eth_pct": round((e_v / denom) * 100.0, 2),
+                "stable_pct": round((s_v / denom) * 100.0, 2),
+            })
+    if btc_eth_share:
+        crypto["btc_eth_share_history"] = btc_eth_share
+    elif prev.get("btc_eth_share_history"):
+        crypto["btc_eth_share_history"] = prev["btc_eth_share_history"]
+
+    # 5) Institutional Proxies (US Spot ETFs + Farside Best-Effort)
+    inst = _fetch_institutional_proxies(prev)
+    crypto.update(inst)
+
+    # 6) Crypto vs Other Asset Classes Market Cap Comparison
+    try:
+        gold_series = (payload.get("commodities") or {}).get("gold_usd_oz") or []
+        gold_m = _to_monthly_map(gold_series)
+        latest_gold_oz = gold_series[-1]["value"] if gold_series else None
+        if latest_gold_oz is None:
+            try:
+                yh_gold = _fetch_yahoo_chart_series("GC=F", range_str="1mo", interval="1d")
+                if yh_gold:
+                    latest_gold_oz = yh_gold[-1]["close"]
+            except Exception:
+                latest_gold_oz = None
+
+        gold_mcap_usd = (
+            GOLD_TONNES_WGC * TROY_OZ_PER_TONNE * float(latest_gold_oz)
+            if latest_gold_oz
+            else None
+        )
+
+        z1_series = (payload.get("valuation") or {}).get("z1_mcap") or []
+        us_eq_mcap_usd = float(z1_series[-1]["value"]) * 1e6 if z1_series else None
+
+        m2_series = (payload.get("liquidity") or {}).get("m2") or []
+        m2_m = _to_monthly_map(m2_series)
+        us_m2_usd = float(m2_series[-1]["value"]) * 1e9 if m2_series else None
+
+        latest_btc_mcap = (
+            crypto["btc_mcap_usd"][-1]["value"]
+            if crypto.get("btc_mcap_usd")
+            else None
+        )
+        latest_total_crypto = (
+            global_snap.get("total_market_cap_usd")
+            if isinstance(global_snap, dict)
+            else None
+        )
+
+        comp = {
+            "btc_t": round(latest_btc_mcap / 1e12, 3) if latest_btc_mcap else None,
+            "total_crypto_t": round(latest_total_crypto / 1e12, 3) if latest_total_crypto else None,
+            "gold_t": round(gold_mcap_usd / 1e12, 2) if gold_mcap_usd else None,
+            "us_m2_t": round(us_m2_usd / 1e12, 2) if us_m2_usd else None,
+            "us_equities_t": round(us_eq_mcap_usd / 1e12, 2) if us_eq_mcap_usd else None,
+            "global_equities_t": round(GLOBAL_EQUITIES_REF / 1e12, 1),
+            "global_bonds_t": round(GLOBAL_BONDS_REF / 1e12, 1),
+            "btc_pct_of_gold": round((latest_btc_mcap / gold_mcap_usd) * 100.0, 2) if (latest_btc_mcap and gold_mcap_usd) else None,
+            "crypto_pct_of_gold": round((latest_total_crypto / gold_mcap_usd) * 100.0, 2) if (latest_total_crypto and gold_mcap_usd) else None,
+            "btc_pct_of_m2": round((latest_btc_mcap / us_m2_usd) * 100.0, 2) if (latest_btc_mcap and us_m2_usd) else None,
+            "crypto_pct_of_m2": round((latest_total_crypto / us_m2_usd) * 100.0, 2) if (latest_total_crypto and us_m2_usd) else None,
+            "crypto_pct_of_us_equities": round((latest_total_crypto / us_eq_mcap_usd) * 100.0, 2) if (latest_total_crypto and us_eq_mcap_usd) else None,
+            "crypto_pct_of_global_equities": round((latest_total_crypto / GLOBAL_EQUITIES_REF) * 100.0, 2) if latest_total_crypto else None,
+            "crypto_pct_of_global_bonds": round((latest_total_crypto / GLOBAL_BONDS_REF) * 100.0, 2) if latest_total_crypto else None,
+        }
+        crypto["asset_comparison_snapshot"] = comp
+
+        # Monthly historical crypto vs assets ratios
+        dom_m = {}
+        for item in crypto.get("dominance_history") or []:
+            if item.get("date") and item.get("total_mcap"):
+                dom_m[str(item["date"])[:7]] = float(item["total_mcap"])
+
+        vs_hist = []
+        for ym in sorted(btc_mcap_m.keys()):
+            b_mcap = btc_mcap_m[ym]
+            g_oz = gold_m.get(ym)
+            g_mcap = GOLD_TONNES_WGC * TROY_OZ_PER_TONNE * g_oz if g_oz else None
+            m2_val = m2_m.get(ym) * 1e9 if ym in m2_m else None
+            tot_c = dom_m.get(ym)
+            if tot_c is None:
+                tot_c = b_mcap + eth_mcap_m.get(ym, 0.0) + stable_b_m.get(ym, 0.0) * 1e9
+            rec = {
+                "date": f"{ym}-01",
+                "btc_pct_of_gold": round((b_mcap / g_mcap) * 100.0, 2) if g_mcap else None,
+                "btc_pct_of_m2": round((b_mcap / m2_val) * 100.0, 2) if m2_val else None,
+                "crypto_pct_of_gold": round((tot_c / g_mcap) * 100.0, 2) if (tot_c and g_mcap) else None,
+            }
+            if rec["btc_pct_of_gold"] is not None or rec["btc_pct_of_m2"] is not None:
+                vs_hist.append(rec)
+        if vs_hist:
+            crypto["crypto_vs_assets_history"] = vs_hist
+        print(
+            f"[CRYPTO] 타 자산 시총 비교 완료: BTC/금 {comp.get('btc_pct_of_gold')}%, "
+            f"크립토/M2 {comp.get('crypto_pct_of_m2')}% ({len(vs_hist)}개월)",
+            flush=True,
+        )
+    except Exception as exc:
+        print(f"[CRYPTO] 타 자산 시총 비교 실패(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        for k in ("asset_comparison_snapshot", "crypto_vs_assets_history"):
+            if prev.get(k):
+                crypto[k] = prev[k]
+
+    return crypto
+
+
 def _latest_item(obs_list):
     if not obs_list:
         return None
@@ -975,6 +2089,7 @@ def build_macro_snapshot(payload):
     credit = payload.get("credit", {})
     valuation = payload.get("valuation", {})
     commodities = payload.get("commodities", {})
+    crypto = payload.get("crypto", {})
 
     def val(series, scale=1.0, digits=2):
         item = _latest_item(series)
@@ -1101,6 +2216,29 @@ def build_macro_snapshot(payload):
             "food_index": _series_snapshot_stats(commodities.get("food_index"), digits=2),
             "broad_usd": _series_snapshot_stats(commodities.get("broad_usd"), digits=2),
         },
+        "crypto": {
+            "total_mcap_t": round(float((crypto.get("global_snapshot") or {}).get("total_market_cap_usd")) / 1e12, 3)
+            if (crypto.get("global_snapshot") or {}).get("total_market_cap_usd") else None,
+            "btc_price": val(crypto.get("btc_price"), scale=1.0, digits=0),
+            "eth_price": val(crypto.get("eth_price"), scale=1.0, digits=0),
+            "btc_d": (crypto.get("global_snapshot") or {}).get("btc_dominance"),
+            "eth_d": (crypto.get("global_snapshot") or {}).get("eth_dominance"),
+            "btc_eth_d": (crypto.get("global_snapshot") or {}).get("btc_eth_dominance"),
+            "fear_greed": ((crypto.get("indices") or {}).get("fng_latest") or {}).get("value"),
+            "altcoin_season_90d": ((crypto.get("indices") or {}).get("altcoin_season_latest") or {}).get("s90"),
+            "defi_tvl_b": crypto.get("defi_tvl_total_b"),
+            "top_chain": (crypto.get("chain_tvl_snapshot") or [{}])[0].get("name")
+            if crypto.get("chain_tvl_snapshot") else None,
+            "stable_mcap_b": crypto.get("stable_mcap_b"),
+            "stable_30d_chg_pct": crypto.get("stable_30d_chg_pct"),
+            "btc_mvrv": val(crypto.get("btc_mvrv"), scale=1.0, digits=2),
+            "mayer_multiple": val(crypto.get("btc_mayer_multiple"), scale=1.0, digits=3),
+            "eth_btc_ratio": val(crypto.get("eth_btc_ratio"), scale=1.0, digits=5),
+            "btc_pct_of_gold": (crypto.get("asset_comparison_snapshot") or {}).get("btc_pct_of_gold"),
+            "crypto_pct_of_m2": (crypto.get("asset_comparison_snapshot") or {}).get("crypto_pct_of_m2"),
+            "btc_drawdown_pct": crypto.get("btc_latest_drawdown_pct"),
+            "days_since_halving": (crypto.get("indices") or {}).get("days_since_halving"),
+        },
     }
 
 
@@ -1163,7 +2301,7 @@ def _sanitize_ai_briefing(raw_obj, today_str):
         if labor_clean:
             result["labor"] = labor_clean
 
-    for tab in ("liquidity", "inflation", "rates", "credit", "valuation", "commodities"):
+    for tab in ("liquidity", "inflation", "rates", "credit", "valuation", "commodities", "crypto"):
         sec = raw_obj.get(tab)
         if not isinstance(sec, dict):
             continue
@@ -1215,7 +2353,7 @@ def generate_ai_briefing(payload):
         "1. 반드시 제공된 JSON 스냅샷 안의 공식 수치만 인용하고, 제공되지 않은 숫자는 절대 지어내지 마세요.\n"
         "2. 모든 텍스트는 자연스럽고 간결한 한국어로 작성하세요.\n"
         "3. 아래 JSON 스키마 키 이름과 타입을 정확히 지키고 순수 JSON 객체만 출력하세요.\n"
-        "4. 점수 기준: liquidity(0=극심 긴축 ~ 100=매우 풍부), rates(0=안정 ~ 100=부채·금리 위험 극심), credit(0=매우 안정 ~ 100=신용경색 위험), valuation(0=역사적 저평가 ~ 100=역사적 고평가 부담 극심), commodities(0=실물 인플레·안전선호 안정 ~ 100=실물 인플레·안전선호 경계 극심).\n\n"
+        "4. 점수 기준: liquidity(0=극심 긴축 ~ 100=매우 풍부), rates(0=안정 ~ 100=부채·금리 위험 극심), credit(0=매우 안정 ~ 100=신용경색 위험), valuation(0=역사적 저평가 ~ 100=역사적 고평가 부담 극심), commodities(0=실물 인플레·안전선호 안정 ~ 100=실물 인플레·안전선호 경계 극심), crypto(0=침체·극단 공포 ~ 100=시장 과열·극단 탐욕).\n\n"
         "[출력 JSON 스키마]\n"
         "{\n"
         f'  "generated_at": "{today_str}",\n'
@@ -1232,7 +2370,8 @@ def generate_ai_briefing(payload):
         '  "rates":       { "badge": "일드커브 국면", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
         '  "credit":      { "badge": "국면 뱃지", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
         '  "valuation":   { "badge": "국면 뱃지 (예: 역사적 고평가 · 이익률 뒷받침)", "score": 0~100정수, "headline": "한 줄 제목", "summary": "2문장 요약" },\n'
-        '  "commodities": { "badge": "국면 뱃지 (예: 안전선호 · 에너지 경계)", "score": 0~100정수, "headline": "핵심 한 줄 제목", "summary": "2문장 요약 (반드시 제공된 수치만 인용)" }\n'
+        '  "commodities": { "badge": "국면 뱃지 (예: 안전선호 · 에너지 경계)", "score": 0~100정수, "headline": "핵심 한 줄 제목", "summary": "2문장 요약 (반드시 제공된 수치만 인용)" },\n'
+        '  "crypto":      { "badge": "국면 뱃지 (예: 극단 공포 · BTC 방어)", "score": 0~100정수, "headline": "핵심 한 줄 제목", "summary": "2문장 요약 (반드시 제공된 수치만 인용)" }\n'
         "}\n\n"
         "[공식 거시경제 최신 스냅샷]\n"
         f"{json.dumps(snapshot, ensure_ascii=False)}"
@@ -1433,6 +2572,16 @@ def main():
             payload["commodities"] = prev_commodities
         else:
             payload["commodities"] = {}
+
+    prev_crypto = _load_previous_crypto("data.json")
+    try:
+        payload["crypto"] = collect_crypto_data(payload, prev_crypto=prev_crypto)
+    except Exception as exc:
+        print(f"[CRYPTO] 암호화폐 수집 중 예기치 못한 오류(이전 데이터 유지): {_short_err(exc)}", flush=True)
+        if prev_crypto:
+            payload["crypto"] = prev_crypto
+        else:
+            payload["crypto"] = {}
 
     ai_briefing = generate_ai_briefing(payload)
     if ai_briefing:
