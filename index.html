@@ -115,6 +115,15 @@
                     </div>
                     <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300 border border-blue-400/25">LIVE</span>
                 </button>
+
+                <!-- Tab 6: Equity Valuation -->
+                <button id="nav-valuation" onclick="switchTab('valuation')" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent transition-all">
+                    <div class="flex items-center gap-3">
+                        <span id="dot-valuation" class="w-2 h-2 rounded-full bg-slate-500 transition-all"></span>
+                        <span>주식 밸류에이션 (Valuation)</span>
+                    </div>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-sky-300 border border-blue-400/25">LIVE</span>
+                </button>
             </nav>
         </div>
 
@@ -184,6 +193,9 @@
                     </button>
                     <button id="mobile-tab-credit" onclick="switchTab('credit')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white shrink-0">
                         신용 · 리스크
+                    </button>
+                    <button id="mobile-tab-valuation" onclick="switchTab('valuation')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-navy-800 text-slate-400 border border-blue-400/15 shrink-0">
+                        주식 밸류에이션
                     </button>
                 </div>
             </div>
@@ -1688,6 +1700,326 @@
                                 </tr>
                             </thead>
                             <tbody id="creditTableBody" class="divide-y divide-blue-400/10 text-xs sm:text-sm tabular-nums"></tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- SECTION 6: US EQUITY VALUATION                            -->
+            <!-- ========================================================= -->
+            <div id="section-valuation" class="max-w-7xl mx-auto space-y-6 hidden">
+
+                <!-- 0. Empty / Waiting Data Fallback Banner -->
+                <div id="valEmptyBanner" class="rounded-2xl px-5 py-4 bg-blue-500/10 border border-blue-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <span class="mt-1 w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0 animate-pulse"></span>
+                        <div>
+                            <p class="text-xs sm:text-sm font-semibold text-sky-200">밸류에이션 데이터 대기 중 — GitHub Actions 실행 후 자동 채워집니다</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">
+                                Robert Shiller(CAPE·ECY·P/E·배당), Cboe SPX, FRED(NASDAQ100·Z.1 시총·GDP·CPATAX) 공식 데이터가 <code class="text-sky-300">./data.json</code>에 반영되면 차트와 지표가 자동으로 표시됩니다.
+                            </p>
+                        </div>
+                    </div>
+                    <button onclick="loadLiveData(true)" class="self-start sm:self-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 border border-blue-400/30 text-sky-300 hover:bg-blue-500/20 transition-colors shrink-0">
+                        데이터 다시 확인
+                    </button>
+                </div>
+
+                <!-- 1. Valuation Comprehensive Diagnosis Banner -->
+                <section class="macro-card rounded-2xl p-5 sm:p-6">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                        <div class="space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2.5">
+                                <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">MacroPulse 주식 밸류에이션 종합 진단</span>
+                                <span id="ai-badge-valuation" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-sky-300 border border-blue-400/25">
+                                    <span id="ai-badge-dot-valuation" class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+                                    <span id="ai-badge-text-valuation">자동 진단 대기</span>
+                                </span>
+                                <span id="ai-meta-valuation" class="hidden text-[11px] font-medium px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-300/90 border border-sky-400/20 tabular-nums"></span>
+                            </div>
+                            <h2 id="ai-title-valuation" class="text-base sm:text-lg font-bold text-slate-100">
+                                Shiller CAPE · 버핏 지수 · TIPS ERP · 기업이익률 기반 미국 증시 밸류에이션 점검
+                            </h2>
+                            <p id="ai-summary-valuation" class="text-xs text-slate-400 leading-relaxed">
+                                1871년부터 축적된 Shiller CAPE·초과수익률(ECY)과 연준 Z.1 버핏 지수, 나스닥/S&amp;P 상대비율 및 세후 기업이익/GDP 비중을 교차 검증합니다. GitHub Actions에서 최신 <code class="text-sky-300">data.json</code>과 AI 브리핑이 생성되면 본 진단 영역이 자동으로 갱신됩니다.
+                            </p>
+                        </div>
+
+                        <div class="lg:w-72 shrink-0 p-4 rounded-xl bg-navy-950/70 border border-blue-400/20">
+                            <div class="flex items-end justify-between mb-2">
+                                <span id="ai-score-label-valuation" class="text-xs font-medium text-slate-400">고평가 부담 스코어</span>
+                                <span id="ai-score-valuation" class="text-2xl font-bold text-sky-300 tabular-nums">— <span class="text-xs font-normal text-slate-500">/ 100</span></span>
+                            </div>
+                            <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                                <div id="ai-gauge-valuation" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-500" style="width: 0%;"></div>
+                            </div>
+                            <div class="flex justify-between text-[10px] text-slate-500 mt-1.5 tabular-nums">
+                                <span>저평가 (0)</span>
+                                <span>중립 (50)</span>
+                                <span>고평가 부담 (80+)</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2. Valuation 6 Core KPI Cards -->
+                <section aria-label="핵심 밸류에이션 지표" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <!-- KPI 1: Shiller CAPE -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">S&amp;P 500 Shiller CAPE (10Y P/E)</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-sky-300 border border-blue-400/20">SHILLER CAPE · TR CAPE</span>
+                            </div>
+                            <span id="kpi-val-cape-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-val-cape" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-xl font-semibold text-slate-500 ml-1">배</span>
+                        </div>
+                        <p id="kpi-val-cape-sub" class="text-xs text-slate-400 tabular-nums">
+                            GitHub Actions 실행 후 Shiller CAPE 데이터가 반영됩니다.
+                        </p>
+                    </div>
+
+                    <!-- KPI 2: ECY & TIPS ERP -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">초과 CAPE 수익률(ECY) / TIPS ERP</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-emerald-300 border border-emerald-400/20">SHILLER ECY · 100/CAPE - DFII10</span>
+                            </div>
+                            <span id="kpi-val-ecy-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-val-ecy" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-val-ecy-sub" class="text-xs text-slate-400 tabular-nums">
+                            채권 대비 주식 기대 초과수익률(매력도)
+                        </p>
+                    </div>
+
+                    <!-- KPI 3: Buffett Indicator -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-2 mb-3">
+                                <div>
+                                    <p class="text-xs font-medium text-slate-400" title="연준 Z.1 상장기업 전체 시가총액(BOGZ1LM883164115Q) ÷ 명목 GDP 기준">버핏 지수 (Fed Z.1 시총 / GDP)</p>
+                                    <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-amber-300 border border-amber-400/20">BOGZ1LM883164115Q ÷ GDP</span>
+                                </div>
+                                <span id="kpi-val-buffett-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                            </div>
+                            <div id="kpi-val-buffett" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                                —<span class="text-xl font-semibold text-slate-500 ml-1">%</span>
+                            </div>
+                            <p id="kpi-val-buffett-sub" class="text-xs text-slate-400 tabular-nums">
+                                FRED Z.1 시총 및 GDP 데이터 수집 후 자동 계산됩니다.
+                            </p>
+                        </div>
+                        <p class="mt-2.5 pt-2 border-t border-blue-400/10 text-[10px] text-slate-500 leading-snug">
+                            연준 Z.1 상장기업 전체(BOGZ1LM883164115Q) ÷ GDP 기준 (비금융·Wilshire 기준 사이트와 30~45%p 차이 발생 가능)
+                        </p>
+                    </div>
+
+                    <!-- KPI 4: Nasdaq-100 / S&P 500 Ratio -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">나스닥-100 / S&amp;P 500 비율</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-indigo-300 border border-indigo-400/20">NASDAQ100 ÷ CBOE SPX</span>
+                            </div>
+                            <span id="kpi-val-ndxratio-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-val-ndxratio" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-xl font-semibold text-slate-500 ml-1">x</span>
+                        </div>
+                        <p id="kpi-val-ndxratio-sub" class="text-xs text-slate-400 tabular-nums">
+                            닷컴버블 정점(2000.03) 대비 기술주 상대 강도 비교
+                        </p>
+                    </div>
+
+                    <!-- KPI 5: S&P 500 Trailing P/E & Dividend Yield -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">S&amp;P 500 Trailing P/E &amp; 배당수익률</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-sky-300 border border-blue-400/20">SHILLER P/E · D/P</span>
+                            </div>
+                            <span id="kpi-val-pe-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-val-pe" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-slate-600 mx-1.5 text-xl">/</span>—
+                        </div>
+                        <p id="kpi-val-pe-sub" class="text-xs text-slate-400 tabular-nums">
+                            Shiller 공식 이익(E)·배당(D) 기반 산출
+                        </p>
+                    </div>
+
+                    <!-- KPI 6: Corporate Profit / GDP -->
+                    <div class="macro-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <p class="text-xs font-medium text-slate-400">미국 기업 이익 / GDP 비중</p>
+                                <span class="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-navy-950 text-emerald-300 border border-emerald-400/20">CPATAX ÷ GDP</span>
+                            </div>
+                            <span id="kpi-val-profit-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/20 text-slate-300 border border-slate-400/25 shrink-0">데이터 대기</span>
+                        </div>
+                        <div id="kpi-val-profit" class="text-3xl font-bold text-slate-50 tracking-tight tabular-nums mb-2">
+                            —<span class="text-xl font-semibold text-slate-500 ml-1">%</span>
+                        </div>
+                        <p id="kpi-val-profit-sub" class="text-xs text-slate-400 tabular-nums">
+                            고PER이 거품인가 이익률인가? 세후 기업이익률 구조 검증
+                        </p>
+                    </div>
+                </section>
+
+                <!-- 3. Valuation Main Interactive Chart -->
+                <section class="macro-card rounded-2xl p-5 sm:p-6">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+                        <div>
+                            <h2 id="valChartTitle" class="text-base sm:text-lg font-bold text-slate-100">S&amp;P 500 Shiller CAPE vs ECY · TIPS ERP 추이</h2>
+                            <p id="valChartSubtitle" class="text-xs text-slate-400 mt-0.5">좌축: Shiller CAPE(배) 및 장기 평균선 · 우축: 초과 CAPE 수익률(ECY, %) &amp; 실시간 TIPS ERP(%p)</p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <div class="inline-flex flex-wrap p-1 rounded-xl bg-navy-950/90 border border-blue-400/15 gap-0.5">
+                                <button id="val-tab-cape" onclick="switchValView('cape')" class="val-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-blue-600 text-white shadow-sm">
+                                    CAPE · ECY
+                                </button>
+                                <button id="val-tab-buffett" onclick="switchValView('buffett')" class="val-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    버핏 지수
+                                </button>
+                                <button id="val-tab-ndxratio" onclick="switchValView('ndxratio')" class="val-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    NDX/SPX 비율
+                                </button>
+                                <button id="val-tab-peprofit" onclick="switchValView('peprofit')" class="val-tab px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    Trailing P/E · 이익률
+                                </button>
+                            </div>
+
+                            <div class="inline-flex flex-wrap p-1 rounded-xl bg-navy-950/90 border border-blue-400/15 gap-0.5">
+                                <button id="val-range-1y" onclick="switchValTimeframe('1y')" class="val-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    1년
+                                </button>
+                                <button id="val-range-3y" onclick="switchValTimeframe('3y')" class="val-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    3년
+                                </button>
+                                <button id="val-range-6y" onclick="switchValTimeframe('6y')" class="val-range px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-sky-300 transition-all">
+                                    2020~2026
+                                </button>
+                                <button id="val-range-all" onclick="switchValTimeframe('all')" class="val-range px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all">
+                                    역사 전체
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="relative w-full h-[330px] sm:h-[390px]">
+                        <canvas id="valMainChart"></canvas>
+                        <div id="valMainEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                            <p class="text-sm font-semibold text-slate-200">GitHub Actions 실행 후 자동 채워집니다</p>
+                            <p class="text-xs text-slate-400 mt-1">공식 밸류에이션 시계열(Shiller · Cboe · FRED)이 로드되면 인터랙티브 차트가 표시됩니다.</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 4. Bottom 2-Column Secondary Cards: Historical Percentile + Nasdaq-100 P/E External Links -->
+                <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- Left: Historical Valuation Percentile Horizontal Bar Chart -->
+                    <div class="lg:col-span-7 macro-card rounded-2xl p-5 sm:p-6 flex flex-col">
+                        <div class="flex items-center justify-between gap-2 mb-5">
+                            <div>
+                                <h2 class="text-base font-bold text-slate-100">역사적 밸류에이션 백분위 (Historical Percentile)</h2>
+                                <p class="text-xs text-slate-400 mt-0.5">각 지표의 현재 수치가 전체 관측 역사에서 어느 백분위(0~100%)에 위치하는지 비교</p>
+                            </div>
+                            <span class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-navy-950/80 border border-blue-400/15 text-slate-400 tabular-nums">전체 역사 기준</span>
+                        </div>
+                        <div class="relative flex-1 min-h-[290px] w-full">
+                            <canvas id="valPercentileChart"></canvas>
+                            <div id="valPercentileEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center px-4 rounded-xl bg-navy-950/60 border border-dashed border-blue-400/20">
+                                <p class="text-xs sm:text-sm font-medium text-slate-300">역사적 백분위 차트 대기 중</p>
+                                <p class="text-[11px] text-slate-500 mt-1">GitHub Actions 실행 후 각 지표의 역사 백분위가 자동 산출됩니다.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Nasdaq-100 P/E External Official Chart Shortcuts -->
+                    <div class="lg:col-span-5 macro-card rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-4">
+                                <div>
+                                    <h2 class="text-base font-bold text-slate-100">나스닥-100 P/E 외부 공식 차트 바로가기</h2>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">무료 API 미제공 Forward/Trailing P/E 보완 리소스</p>
+                                </div>
+                                <span class="text-[11px] px-2.5 py-1 rounded-full bg-blue-500/15 text-sky-300 border border-blue-400/25 font-semibold shrink-0">외부 링크</span>
+                            </div>
+
+                            <div class="space-y-2.5">
+                                <a href="https://www.gurufocus.com/economic_indicators/6778/nasdaq-100-pe-ratio" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-3 p-3 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <div>
+                                        <p class="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors">GuruFocus — Nasdaq 100 P/E Ratio</p>
+                                        <p class="text-[11px] text-slate-400 mt-0.5">나스닥-100 시계열 Trailing P/E 장기 차트 및 백분위</p>
+                                    </div>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+
+                                <a href="https://worldperatio.com/index/nasdaq-100/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-3 p-3 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <div>
+                                        <p class="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors">WorldPERatio — Nasdaq 100 Index</p>
+                                        <p class="text-[11px] text-slate-400 mt-0.5">글로벌 주요 지수 대비 나스닥-100 P/E 상대 비교</p>
+                                    </div>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+
+                                <a href="https://siblisresearch.com/data/nasdaq-100-pe-ratio/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-3 p-3 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <div>
+                                        <p class="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors">Siblis Research — Nasdaq 100 P/E</p>
+                                        <p class="text-[11px] text-slate-400 mt-0.5">나스닥-100 CAPE · Trailing/Forward P/E 분기 요약</p>
+                                    </div>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+
+                                <a href="https://yardeni.com/charts/yardeni-university/in-10-charts/in-10-charts-sp-msci-forward-p-es" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-3 p-3 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <div>
+                                        <p class="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors">Yardeni Research — Forward P/E Charts</p>
+                                        <p class="text-[11px] text-slate-400 mt-0.5">S&amp;P 500 · MegaCap-8 · MSCI 12개월 선행 Forward P/E</p>
+                                    </div>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+
+                                <a href="https://www.currentmarketvaluation.com/" target="_blank" rel="noopener noreferrer" class="group flex items-center justify-between gap-3 p-3 rounded-xl bg-navy-950/60 border border-blue-400/15 hover:border-sky-400/40 hover:bg-navy-800/70 transition-all">
+                                    <div>
+                                        <p class="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors">Current Market Valuation</p>
+                                        <p class="text-[11px] text-slate-400 mt-0.5">버핏 지수(Wilshire 기준) · P/E · 금리 모델 종합 대시보드</p>
+                                    </div>
+                                    <span class="text-xs text-sky-400 shrink-0">↗</span>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 5. Detailed Valuation Time-Series Data Table -->
+                <section class="macro-card rounded-2xl overflow-hidden">
+                    <div class="px-5 sm:px-6 py-4 border-b border-blue-400/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h2 id="valTableTitle" class="text-sm font-bold text-slate-100">주식 밸류에이션 시계열 상세 데이터 테이블</h2>
+                        <span class="text-[11px] text-slate-400">출처: Shiller · Cboe · FRED · 상단 기간 필터 연동 (최신 상단)</span>
+                    </div>
+                    <div class="overflow-x-auto max-h-[420px]">
+                        <table class="w-full text-left border-collapse whitespace-nowrap">
+                            <thead class="sticky top-0 z-10">
+                                <tr class="bg-navy-950 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                                    <th class="py-3 px-4">기준 시점</th>
+                                    <th class="py-3 px-4 text-right">CAPE</th>
+                                    <th class="py-3 px-4 text-right">ECY</th>
+                                    <th class="py-3 px-4 text-right">TIPS ERP</th>
+                                    <th class="py-3 px-4 text-right">버핏 지수</th>
+                                    <th class="py-3 px-4 text-right">NDX/SPX</th>
+                                    <th class="py-3 px-4 text-right">Trailing P/E</th>
+                                    <th class="py-3 px-4 text-right">이익/GDP</th>
+                                </tr>
+                            </thead>
+                            <tbody id="valTableBody" class="divide-y divide-blue-400/10 text-xs sm:text-sm tabular-nums"></tbody>
                         </table>
                     </div>
                 </section>

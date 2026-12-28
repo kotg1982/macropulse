@@ -22,7 +22,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install requests
+        run: pip install requests xlrd
 
       - name: Fetch latest macro data
         env:
@@ -36,4 +36,5 @@ jobs:
           git config --local user.name "MacroPulse Bot"
           git add data.json
           git diff --staged --quiet || git commit -m "chore: update macro data ($(date +'%Y-%m-%d'))"
+          git pull --rebase origin main
           git push
