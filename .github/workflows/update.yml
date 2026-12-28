@@ -27,6 +27,7 @@ jobs:
       - name: Fetch latest macro data
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python fetch_data.py
 
       - name: Commit and push updated data.json

@@ -1,0 +1,46 @@
+body {
+    background-color: #0b1120;
+    background-image:
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(56, 189, 248, 0.12), transparent),
+        radial-gradient(ellipse 60% 40% at 100% 0%, rgba(59, 130, 246, 0.08), transparent);
+    color: #e2e8f0;
+    font-family: "Pretendard Variable", Pretendard, Inter, system-ui, sans-serif;
+    overflow-x: hidden;
+}
+
+.macro-card {
+    background: linear-gradient(180deg, rgba(19, 29, 51, 0.85) 0%, rgba(15, 23, 42, 0.92) 100%);
+    border: 1px solid rgba(96, 165, 250, 0.14);
+    box-shadow: 0 8px 30px rgba(2, 6, 23, 0.35);
+    backdrop-filter: blur(12px);
+    transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.macro-card:hover {
+    border-color: rgba(96, 165, 250, 0.28);
+}
+
+.nav-active {
+    background: linear-gradient(90deg, rgba(37, 99, 235, 0.22) 0%, rgba(56, 189, 248, 0.08) 100%);
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    color: #f8fafc;
+}
+
+/* Custom subtle dark scrollbar */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: #0b1120;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #1e293b;
+    border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #334155;
+}
