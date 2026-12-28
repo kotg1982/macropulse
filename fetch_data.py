@@ -6,10 +6,23 @@ import requests
 from datetime import datetime, timezone
 
 FRED_KEY = os.environ["FRED_API_KEY"]
-MODELS = ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+MODELS = [
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-3.6-flash",
+    "gemini-helium",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemma-4-26b-a4b-it",
+    "gemma-4-31b-it",
+]
+AUTH_ERROR_CODES = {401, 403}
+SKIP_MODEL_CODES = {400, 404}
 RETRYABLE_STATUS_CODES = {429, 500, 503, 504}
-FATAL_AUTH_OR_FORMAT_CODES = {400, 401, 403}
-RETRY_DELAYS = (3, 6)
+REQUIRED_AI_TABS = ("labor", "liquidity", "inflation", "rates", "credit")
+MAX_ATTEMPTS_PER_MODEL = 2
+RETRY_DELAY_SECONDS = 2
+REQUEST_TIMEOUT_SECONDS = 40
 
 
 def fetch_fred(series_id, start="1970-01-01"):
@@ -207,6 +220,19 @@ def _strip_json_fences(text):
     return match.group(1).strip() if match else cleaned
 
 
+def _extract_json_object(text):
+    cleaned = _strip_json_fences(text)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError("응답 텍스트에서 JSON 객체를 찾을 수 없습니다.")
+    return json.loads(cleaned[start:end + 1])
+
+
+def _short_err(text, limit=200):
+    return str(text or "").strip().replace("\r", " ").replace("\n", " ")[:limit]
+
+
 def _clamp_score(value):
     try:
         return max(0, min(100, int(round(float(value)))))
@@ -278,15 +304,15 @@ def _load_previous_ai_briefing(path="data.json"):
         prev_briefing = prev.get("ai_briefing") if isinstance(prev, dict) else None
         return prev_briefing if isinstance(prev_briefing, dict) and prev_briefing else None
     except Exception as exc:
-        print(f"[WARN] 기존 data.json의 ai_briefing 로드 실패(무시): {exc}")
+        print(f"[AI] 기존 data.json의 ai_briefing 로드 실패(무시): {exc}", flush=True)
         return None
 
 
 def generate_ai_briefing(payload):
-    """Gemini REST API를 멀티 모델 폴백·재시도로 호출해 ai_briefing을 생성합니다. 실패 시 None 반환(non-fatal)."""
+    """Gemini/Gemma REST API를 멀티 모델 폴백·재시도로 호출해 ai_briefing을 생성합니다. 실패 시 None 반환(non-fatal)."""
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not gemini_key:
-        print("[INFO] GEMINI_API_KEY가 설정되지 않아 ai_briefing 생성을 건너뜁니다.")
+        print("[AI] GEMINI_API_KEY가 설정되지 않아 ai_briefing 생성을 건너뜁니다.", flush=True)
         return None
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -324,63 +350,81 @@ def generate_ai_briefing(payload):
         "Content-Type": "application/json",
         "x-goog-api-key": gemini_key,
     }
-    body = {
-        "contents": [
-            {
-                "role": "user",
-                "parts": [{"text": prompt}],
-            }
-        ],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-        },
-    }
+    base_contents = [
+        {
+            "role": "user",
+            "parts": [{"text": prompt}],
+        }
+    ]
 
-    max_attempts = 1 + len(RETRY_DELAYS)
+    max_attempts = MAX_ATTEMPTS_PER_MODEL
 
     for model in MODELS:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        if model.startswith("gemma-"):
+            body = {"contents": base_contents}
+        else:
+            body = {
+                "contents": base_contents,
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                },
+            }
 
-        for attempt in range(max_attempts):
+        for attempt in range(1, max_attempts + 1):
+            print(f"[AI] 시도: {model} ({attempt}/{max_attempts})", flush=True)
             try:
-                resp = requests.post(url, headers=headers, json=body, timeout=45)
+                resp = requests.post(
+                    url,
+                    headers=headers,
+                    json=body,
+                    timeout=REQUEST_TIMEOUT_SECONDS,
+                )
             except requests.exceptions.RequestException as exc:
-                if attempt < len(RETRY_DELAYS):
-                    delay = RETRY_DELAYS[attempt]
-                    print(
-                        f"[WARN] Gemini({model}) 네트워크/타임아웃 오류({exc}) -> "
-                        f"{delay}초 후 재시도 ({attempt + 1}/{len(RETRY_DELAYS)})"
-                    )
-                    time.sleep(delay)
+                print(
+                    f"[AI] 실패: {model} status=NET_ERR err={_short_err(exc)}",
+                    flush=True,
+                )
+                if attempt < max_attempts:
+                    time.sleep(RETRY_DELAY_SECONDS)
                     continue
-                print(f"[WARN] Gemini({model}) 재시도 모두 실패({exc}) -> 다음 모델로 전환합니다.")
                 break
 
             status = resp.status_code
 
-            if status in FATAL_AUTH_OR_FORMAT_CODES:
-                snippet = (resp.text or "").strip().replace("\n", " ")[:300]
+            if status in AUTH_ERROR_CODES:
                 print(
-                    f"[ERROR] Gemini({model}) 인증/요청 형식 오류(HTTP {status}): {snippet} "
-                    "— 재시도 없이 ai_briefing 생성을 중단합니다."
+                    f"[AI] 실패: {model} status={status} err={_short_err(resp.text)}",
+                    flush=True,
+                )
+                print(
+                    "[AI] 인증 오류(401/403)로 AI 브리핑 생성을 즉시 중단합니다(수치 데이터는 정상 저장됩니다).",
+                    flush=True,
                 )
                 return None
 
+            if status in SKIP_MODEL_CODES:
+                print(
+                    f"[AI] 실패: {model} status={status} err={_short_err(resp.text)}",
+                    flush=True,
+                )
+                break
+
             if status in RETRYABLE_STATUS_CODES:
-                if attempt < len(RETRY_DELAYS):
-                    delay = RETRY_DELAYS[attempt]
-                    print(
-                        f"[WARN] Gemini({model}) 일시 오류(HTTP {status}) -> "
-                        f"{delay}초 후 재시도 ({attempt + 1}/{len(RETRY_DELAYS)})"
-                    )
-                    time.sleep(delay)
+                print(
+                    f"[AI] 실패: {model} status={status} err={_short_err(resp.text)}",
+                    flush=True,
+                )
+                if attempt < max_attempts:
+                    time.sleep(RETRY_DELAY_SECONDS)
                     continue
-                print(f"[WARN] Gemini({model}) HTTP {status} 재시도 한도 초과 -> 다음 모델로 전환합니다.")
                 break
 
             if status != 200:
-                snippet = (resp.text or "").strip().replace("\n", " ")[:300]
-                print(f"[WARN] Gemini({model}) 예상치 못한 응답(HTTP {status}): {snippet} -> 다음 모델로 전환합니다.")
+                print(
+                    f"[AI] 실패: {model} status={status} err={_short_err(resp.text)}",
+                    flush=True,
+                )
                 break
 
             try:
@@ -389,22 +433,32 @@ def generate_ai_briefing(payload):
                 parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
                 text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
                 if not text.strip():
-                    print(f"[WARN] Gemini({model}) 응답 본문이 비어 있음 -> 다음 모델로 전환합니다.")
+                    print(f"[AI] 실패: {model} status=200 err=응답 본문이 비어 있음", flush=True)
                     break
 
-                parsed = json.loads(_strip_json_fences(text))
+                parsed = _extract_json_object(text)
                 sanitized = _sanitize_ai_briefing(parsed, today_str)
-                if not sanitized:
-                    print(f"[WARN] Gemini({model}) ai_briefing JSON 스키마 유효성 실패 -> 다음 모델로 전환합니다.")
+                missing_keys = [
+                    k for k in REQUIRED_AI_TABS
+                    if not sanitized or not isinstance(sanitized.get(k), dict) or not sanitized[k]
+                ]
+                if missing_keys:
+                    print(
+                        f"[AI] 실패: {model} status=200 err=필수 키 누락({', '.join(missing_keys)})",
+                        flush=True,
+                    )
                     break
 
-                print(f"[INFO] Gemini({model}) ai_briefing 생성 완료 ({sanitized.get('generated_at')}).")
+                print(f"[AI] ai_briefing 생성 완료 (model={model})", flush=True)
                 return sanitized
             except Exception as exc:
-                print(f"[WARN] Gemini({model}) 응답 파싱 실패({exc}) -> 다음 모델로 전환합니다.")
+                print(
+                    f"[AI] 실패: {model} status=200 err=JSON 파싱 실패: {_short_err(exc)}",
+                    flush=True,
+                )
                 break
 
-    print("[WARN] 모든 Gemini 모델 호출이 실패했습니다(수치 데이터는 정상 저장됩니다).")
+    print("[AI] 모든 모델 호출이 실패했습니다(수치 데이터는 정상 저장됩니다).", flush=True)
     return None
 
 
@@ -472,7 +526,7 @@ def main():
         prev_briefing = _load_previous_ai_briefing("data.json")
         if prev_briefing:
             payload["ai_briefing"] = prev_briefing
-            print("[INFO] 이전 data.json의 ai_briefing을 유지합니다.")
+            print("[AI] 이전 data.json의 ai_briefing을 유지합니다.", flush=True)
 
     with open("data.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False)
